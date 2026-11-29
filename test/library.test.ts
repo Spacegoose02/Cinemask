@@ -190,6 +190,38 @@ describe('statuses and details', () => {
     expect(res.library[0].title).toBe('Paddington');
   });
 
+  it('finds titles despite a typo, in the library and on TMDB', async () => {
+    const { calls } = fakeFetch({
+      ...plexRoutes,
+      ...tmdbRoutes,
+      // Like TMDB: whole words and word starts only, so the typo itself finds nothing.
+      'https://api.themoviedb.org/3/search/multi': (url: URL) => {
+        const q = url.searchParams.get('query')!.toLowerCase();
+        const all = [
+          { id: 116149, media_type: 'movie', title: 'Paddington', release_date: '2014-11-28', popularity: 50 },
+          { id: 125935, media_type: 'tv', name: 'Abbott Elementary', first_air_date: '2021-12-07', popularity: 90 },
+          { id: 1, media_type: 'tv', name: 'Abby Hatcher', first_air_date: '2019-01-01', popularity: 10 },
+        ];
+        const results = all.filter((r) => q.split(' ').every((w) => (r.title ?? r.name)!.toLowerCase().split(' ').some((tw) => tw.startsWith(w))));
+        return { page: 1, total_pages: results.length ? 1 : 0, total_results: results.length, results };
+      },
+    });
+    const typo = (await owner.req('GET', '/api/search?q=abbot elmentary')).json();
+    expect(typo.results.map((r: { title: string }) => r.title)).toEqual(['Abbott Elementary']);
+    expect(typo.fuzzy).toBe(true);
+    expect(calls.filter((c) => c.includes('/search/multi')).length).toBeLessThanOrEqual(4);
+
+    const local = (await owner.req('GET', '/api/search?q=padingtn')).json();
+    expect(local.library.map((r: { title: string }) => r.title)).toEqual(['Paddington']);
+    expect(local.results.map((r: { title: string }) => r.title)).toContain('Paddington');
+    expect(local.fuzzy).toBe(true);
+
+    // An exact hit isn't flagged as a guess, and nothing unrelated is mixed in.
+    const exact = (await owner.req('GET', '/api/search?q=paddington')).json();
+    expect(exact.fuzzy).toBe(false);
+    expect(exact.library.map((r: { title: string }) => r.title)).toEqual(['Paddington']);
+  });
+
   it('returns movie details with trailer, release dates and collection', async () => {
     const m = (await owner.req('GET', '/api/media/movie/116149')).json();
     expect(m).toMatchObject({
