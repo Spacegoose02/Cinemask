@@ -28,6 +28,7 @@ interface Lookup {
     rootId?: string | null;
     maxSizeMb?: number | null;
     largerFiles?: boolean;
+    autoSize?: boolean;
     seriesType?: 'standard' | 'daily' | 'anime';
     keep?: boolean;
     defaultMaxSizeMb?: number | null;
@@ -113,13 +114,14 @@ function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullabl
   const [gb, setGb] = useState(mon.maxSizeMb ? String(Math.round((mon.maxSizeMb / 1024) * 10) / 10) : '');
   const [seriesType, setSeriesType] = useState(mon.seriesType ?? 'standard');
   const [keep, setKeep] = useState(Boolean(mon.keep));
+  const [autoSize, setAutoSize] = useState(mon.autoSize ?? true);
   const [msg, setMsg] = useState<string | null>(null);
   const save = async () => {
     setMsg(null);
     try {
       const maxSizeMb = mode === 'default' || mode === 'double' ? null : mode === 'none' ? 0 : Math.round(Number(gb) * 1024);
       if (mode === 'custom' && !(maxSizeMb && maxSizeMb > 0)) throw new Error('Enter a size in GB');
-      await api(`/api/monitored/${mon.id}`, { method: 'PATCH', body: { rootId, maxSizeMb, largerFiles: mode === 'double', keep, ...(kind === 'show' ? { seriesType } : {}) } });
+      await api(`/api/monitored/${mon.id}`, { method: 'PATCH', body: { rootId, maxSizeMb, largerFiles: mode === 'double', keep, ...(autoSize !== (mon.autoSize ?? true) ? { autoSize } : {}), ...(kind === 'show' ? { seriesType } : {}) } });
       onSaved();
       onClose();
     } catch (e) {
@@ -161,6 +163,10 @@ function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullabl
             </label>
           ))}
           <p className="hint">Bigger releases are only grabbed when nothing smaller is found, and you get a warning when that happens.</p>
+          <label className="flex items-center gap-2 pt-1 text-sm">
+            <input type="checkbox" checked={autoSize} onChange={(e) => setAutoSize(e.target.checked)} />
+            Raise this limit by itself when searches keep finding only bigger releases
+          </label>
         </fieldset>
         {kind === 'show' && (
           <label className="block">

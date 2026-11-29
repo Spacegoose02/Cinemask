@@ -29,6 +29,7 @@ import { LoginPage } from './pages/Login';
 import { MediaDetailPage, type MediaDetail } from './pages/MediaDetail';
 import { PersonPage } from './pages/Person';
 import { MissingPage } from './pages/Missing';
+import { NoticesPage } from './pages/Notices';
 import { LibraryImportPage } from './pages/LibraryImport';
 import { MonitoredPage } from './pages/Monitored';
 import { SearchPage } from './pages/Search';
@@ -123,6 +124,14 @@ export function App() {
           element={
             <RequireRole role="manager">
               <LibraryImportPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <RequireRole role="manager">
+              <NoticesPage />
             </RequireRole>
           }
         />

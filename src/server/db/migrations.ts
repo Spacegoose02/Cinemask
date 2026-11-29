@@ -1052,6 +1052,34 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
     name: 'invite bingebandit accounts',
     sql: `ALTER TABLE invites ADD COLUMN bingebandit_account INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    id: 40,
+    name: 'notification center',
+    sql: `
+      CREATE TABLE search_outcomes (
+        monitored_id INTEGER NOT NULL REFERENCES monitored(id) ON DELETE CASCADE,
+        season INTEGER NOT NULL,
+        episode INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        detail TEXT,
+        found INTEGER NOT NULL DEFAULT 0,
+        smallest INTEGER,
+        size_limit INTEGER,
+        searched_at INTEGER NOT NULL,
+        PRIMARY KEY (monitored_id, season, episode)
+      );
+      CREATE TABLE notice_dismissals (
+        key TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        dismissed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        dismissed_at INTEGER NOT NULL
+      );
+      ALTER TABLE monitored ADD COLUMN oversize_strikes INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE monitored ADD COLUMN size_raised_at INTEGER;
+      ALTER TABLE monitored ADD COLUMN size_raised_from INTEGER;
+      ALTER TABLE monitored ADD COLUMN auto_size INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

@@ -269,6 +269,8 @@ export async function arrRoutes(app: FastifyInstance) {
         rootId: rootIdSchema.optional(),
         maxSizeMb: maxSizeSchema.optional(),
         largerFiles: z.boolean().optional(),
+        /** Let searches raise this title's size limit by themselves (Settings → Media management). */
+        autoSize: z.boolean().optional(),
         seriesType: z.enum(SERIES_TYPES).optional(),
         keep: z.boolean().optional(),
       }),
@@ -289,8 +291,11 @@ export async function arrRoutes(app: FastifyInstance) {
       ...(body.profileId ? { profileId: body.profileId } : {}),
       ...(body.monitored !== undefined ? { monitored: body.monitored } : {}),
       ...(body.seasons !== undefined ? { seasons: body.seasons ? JSON.stringify(body.seasons) : null } : {}),
+      // A limit set by hand replaces one raised automatically, and starts the count again.
       ...(body.maxSizeMb !== undefined ? { maxSizeMb: body.maxSizeMb } : {}),
+      ...(body.maxSizeMb !== undefined && body.maxSizeMb !== before.maxSizeMb ? { sizeRaisedAt: null, sizeRaisedFrom: null, oversizeStrikes: 0 } : {}),
       ...(body.largerFiles !== undefined ? { largerFiles: body.largerFiles } : {}),
+      ...(body.autoSize !== undefined ? { autoSize: body.autoSize, oversizeStrikes: 0 } : {}),
       ...(body.seriesType ? { seriesType: body.seriesType } : {}),
       ...(body.keep !== undefined ? { keep: body.keep } : {}),
     };
@@ -361,10 +366,15 @@ export async function arrRoutes(app: FastifyInstance) {
 
   app.post('/api/monitored/:id/search', { config: { access: 'manager' } }, async (req) => {
     const { id } = parse(idParam, req.params);
-    const f = parse(z.object({ season: z.number().int().min(0).optional(), episode: z.number().int().min(0).optional(), missingOnly: z.boolean().optional() }), req.body ?? {});
+    const body = parse(
+      z.object({ season: z.number().int().min(0).optional(), episode: z.number().int().min(0).optional(), missingOnly: z.boolean().optional(), allowOversize: z.boolean().optional() }),
+      req.body ?? {},
+    );
+    const { allowOversize, ...f } = body;
     const row = getMonitored(id);
-    const { grabbed, message, errors } = await explainedSearch(ctx, { ...row, monitored: true }, f);
-    audit(db(), req, 'monitored.searched', { target: row.title, details: { grabbed, ...f } });
+    // "Grab anyway" from the notification center: a release over the size limit is sent with its warning.
+    const { grabbed, message, errors } = await explainedSearch(ctx, { ...row, monitored: true }, f, allowOversize ? { userId: req.user!.id, allowOversize: true } : undefined);
+    audit(db(), req, allowOversize ? 'monitored.grabbed_oversize' : 'monitored.searched', { target: row.title, details: { grabbed, ...f } });
     return { grabbed, message, errors };
   });
 

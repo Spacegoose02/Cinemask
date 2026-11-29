@@ -247,6 +247,15 @@ export const SETTINGS = {
        */
       oversize: z.enum(['warn', 'ask', 'skip']).default('warn'),
       /**
+       * When a title's searches keep finding only releases over its limit (with oversize on "ask" or
+       * "skip"), raise that title's own limit to fit the smallest one after this many searches in a
+       * row, so later episodes come in on their own. 0 turns it off.
+       */
+      autoRaiseSizeAfter: z.number().int().min(0).max(20).default(2),
+      /** The most an automatic raise may set a title's limit to, in GB per episode or per movie. */
+      autoRaiseMaxEpisodeGb: z.number().min(0.5).max(1000).default(10),
+      autoRaiseMaxMovieGb: z.number().min(0.5).max(1000).default(40),
+      /**
        * Episode limits by runtime, such as 0.8 GB up to 30 minutes and 1.5 GB up to 60. The first
        * row whose minutes cover the episode applies; longer episodes use the last row. Used when the
        * show's runtime is known, ahead of maxEpisodeSizeGb. Empty means only maxEpisodeSizeGb.

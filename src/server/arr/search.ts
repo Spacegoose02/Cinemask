@@ -12,6 +12,7 @@ import { openSecret, sealSecret } from './secrets.js';
 import { rootOf } from './roots.js';
 import { listFormats } from './formats.js';
 import { notify } from '../notify/service.js';
+import { adaptSizeLimit, recordOutcome } from '../notices/outcomes.js';
 
 export function enabledIndexers(ctx: AppContext): IndexerConfig[] {
   return ctx.db
@@ -350,15 +351,25 @@ function scopeLabel(row: MonitoredRow, filter?: SearchFilter) {
  */
 export async function explainedSearch(ctx: AppContext, row: MonitoredRow, filter?: SearchFilter, tag?: GrabExtras): Promise<{ grabbed: number; message: string; errors: string[] }> {
   const label = scopeLabel(row, filter);
-  if (!wantedTarget(ctx, row, filter)) {
+  const target = wantedTarget(ctx, row, filter);
+  if (!target) {
     if (filter?.missingOnly) return { grabbed: 0, errors: [], message: `Nothing missing for ${label}: ${row.kind === 'show' ? 'every monitored episode that has aired has a file' : 'it has a file'}.` };
     return { grabbed: 0, errors: [], message: `Nothing to search for: ${label} already has a file at the profile's cutoff${row.kind === 'show' ? ", or hasn't aired yet" : ''}.` };
   }
-  const { decisions, errors } = await searchMonitored(ctx, row, filter);
+  const searched = await searchMonitored(ctx, row, filter);
+  const { errors } = searched;
+  let { decisions } = searched;
+  // A title whose releases are always over the limit (long episodes, say) gets a limit that fits them.
+  const tracked = !filter?.replace && !tag?.allowOversize;
+  let raisedToMb: number | null = null;
+  if (tracked) ({ row, decisions, raisedToMb } = adaptSizeLimit(ctx, row, target, decisions, maxSizeFor(ctx, row)));
   const notes: string[] = [];
   const grabbed = await grabBest(ctx, row, decisions, notes, tag);
   if (!tag) retryAfterDelay(ctx, row, decisions);
-  if (grabbed) return { grabbed, errors, message: `Grabbed ${grabbed === 1 ? 'a release' : `${grabbed} releases`} for ${label}. It's on Downloads.` };
+  // What the notification center says about anything still not grabbed.
+  if (tracked || tag?.allowOversize) recordOutcome(ctx, row, target, decisions, maxSizeFor(ctx, row));
+  const raised = raisedToMb ? ` Its size limit was raised to ${(raisedToMb / 1024).toFixed(1).replace(/\.0$/, '')} GB, since only bigger releases kept turning up.` : '';
+  if (grabbed) return { grabbed, errors, message: `Grabbed ${grabbed === 1 ? 'a release' : `${grabbed} releases`} for ${label}. It's on Downloads.${raised}` };
   if (notes.length) return { grabbed, errors, message: `Nothing grabbed for ${label}. ${[...new Set(notes)].join(' ')}` };
   if (!decisions.length) return { grabbed, errors, message: `No releases found for ${label}.` };
   // Every release was rejected: name the most common reason, so it can be fixed or overridden with Manual.
@@ -384,7 +395,7 @@ export async function grabBest(ctx: AppContext, row: MonitoredRow, decisions: De
     try {
       await grabWithWarning(ctx, row, best, grabOpts);
     } catch (err) {
-      if (best.oversize !== null && ctx.settings.get('downloading').oversize === 'skip') {
+      if (best.oversize !== null && !grabOpts.allowOversize && ctx.settings.get('downloading').oversize === 'skip') {
         notes?.push('Only releases over the size limit were found, and Settings → Media management skips those.');
         return 0;
       }
@@ -426,6 +437,8 @@ export interface GrabExtras {
   replace?: boolean;
   /** The problem report this download fixes; it's marked fixed once the download is imported. */
   issueId?: number | null;
+  /** Grab a release over the size limit (with its warning) even when oversize ones are held or skipped. */
+  allowOversize?: boolean;
 }
 
 /**
@@ -434,14 +447,14 @@ export interface GrabExtras {
  */
 async function grabWithWarning(ctx: AppContext, row: MonitoredRow, d: Decision, extras: GrabExtras = {}) {
   const warning = d.oversize !== null ? oversizeWarning(ctx, row, d) : null;
-  const mode = ctx.settings.get('downloading').oversize;
+  const mode = extras.allowOversize ? 'warn' : ctx.settings.get('downloading').oversize;
   if (warning && mode === 'skip') throw new Error('Only releases over the size limit were found');
   if (warning && mode === 'ask') {
     holdRelease(ctx, d, row, warning, extras);
     notify(ctx, { event: 'download.warning', title: 'Confirm a big download', message: `${row.title}: ${warning} It waits on Downloads until you confirm it.`, data: { kind: row.kind, tmdbId: row.tmdbId, release: d.release.title } });
     return;
   }
-  await grab(ctx, d.release, row, { covers: d.covers, quality: d.parsed.quality, warning, ...extras });
+  await grab(ctx, d.release, row, { covers: d.covers, quality: d.parsed.quality, warning, userId: extras.userId, replace: extras.replace, issueId: extras.issueId });
   if (warning) notify(ctx, { event: 'download.warning', title: 'Download over the size limit', message: `${row.title}: ${warning}`, data: { kind: row.kind, tmdbId: row.tmdbId, release: d.release.title } });
 }
 

@@ -28,6 +28,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const isAdmin = hasRole(me, 'admin');
   const health = useQuery({ queryKey: ['health-summary'], queryFn: () => api<{ level: string | null; problems: number }>('/api/system/health/summary'), enabled: isAdmin, refetchInterval: 300000 });
   const reqCount = useQuery({ queryKey: ['request-count'], queryFn: () => api<{ pending: number }>('/api/requests/count'), enabled: isManager, refetchInterval: fallback(30000) });
+  const noticeCount = useQuery({ queryKey: ['notice-count'], queryFn: () => api<{ open: number; action: number }>('/api/notices/count'), enabled: isManager, refetchInterval: fallback(120000) });
   const issueCount = useQuery({ queryKey: ['issue-count'], queryFn: () => api<{ open: number }>('/api/issues/count'), enabled: isManager, refetchInterval: fallback(60000) });
   const badge = (n: number | undefined) => (n ? <span className="ml-auto rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-fg">{n}</span> : null);
 
@@ -109,6 +110,11 @@ export function Layout({ children }: { children: ReactNode }) {
       {isManager && (
         <NavLink to="/monitored" className={linkClass}>
           {t('Monitored')}
+        </NavLink>
+      )}
+      {isManager && (
+        <NavLink to="/notifications" className={(p) => `${linkClass(p)} flex items-center`}>
+          {t('Notifications')} {badge(noticeCount.data?.action || undefined)}
         </NavLink>
       )}
       {isManager && (
