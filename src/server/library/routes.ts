@@ -6,7 +6,8 @@ import { downloads, libraryEpisodes, libraryItems, matchOverrides, media, MEDIA_
 import { rootOf } from '../arr/roots.js';
 import { bestResolution, IntegrationError } from '../integrations/http.js';
 import type { AppContext } from '../context.js';
-import type { TmdbPersonCredit } from '../integrations/tmdb.js';
+import type { TmdbPersonCredit, TmdbSearchResult } from '../integrations/tmdb.js';
+import { fuzzyFilter, normalize, relaxedQueries } from './fuzzy.js';
 import { HttpError } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { availabilityFor, cards, episodesOnServer, isReleased, mdblistClient, mediaServers, refreshMetadata, tmdbClient, watchInfo, type LibrarySync } from './service.js';
@@ -204,27 +205,66 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
   app.get('/api/search', { config: { access: 'user' } }, async (req) => {
     const { q, page } = parse(z.object({ q: z.string().trim().min(1).max(200), page: z.coerce.number().int().min(1).max(50).default(1) }), req.query);
     const tmdb = tmdbClient(ctx);
-    const local = ctx.db
-      .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: libraryItems.title, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})` })
-      .from(libraryItems)
-      .leftJoin(media, eq(media.id, libraryItems.mediaId))
-      .where(contains(libraryItems.title, q))
-      .groupBy(sql`coalesce(${libraryItems.kind} || ':' || ${libraryItems.tmdbId}, ${libraryItems.id})`)
-      .limit(10)
-      .all();
+    const localSelect = () =>
+      ctx.db
+        .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: libraryItems.title, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})` })
+        .from(libraryItems)
+        .leftJoin(media, eq(media.id, libraryItems.mediaId));
+    const localKey = sql`coalesce(${libraryItems.kind} || ':' || ${libraryItems.tmdbId}, ${libraryItems.id})`;
+    const LOCAL_LIMIT = 10;
+    const local = localSelect().where(contains(libraryItems.title, q)).groupBy(localKey).limit(LOCAL_LIMIT).all();
+    // Too few exact hits: look for titles a typo or two away ("abbot elmentary" → "Abbott Elementary").
+    const exactLocal = local.length;
+    let closest: string | null = null;
+    if (local.length < LOCAL_LIMIT) {
+      const keyOf = (r: (typeof local)[number]) => `${r.kind}:${r.tmdbId ?? r.title}`;
+      const seen = new Set(local.map(keyOf));
+      const near = fuzzyFilter(q, localSelect().groupBy(localKey).all(), (r) => [r.title]);
+      closest = near[0]?.item.title ?? null;
+      for (const { item } of near) {
+        if (local.length >= LOCAL_LIMIT) break;
+        if (!seen.has(keyOf(item))) local.push(item);
+      }
+    }
     let results: ReturnType<typeof cards> = [];
     let totalPages = 0;
     let error: string | null = null;
+    let exactRemote = 0;
     if (tmdb.configured) {
       try {
         const r = await tmdb.searchMulti(q, page);
-        results = await forViewer(ctx, req.user!.id, cards(ctx, r.results));
+        let found = r.results;
         totalPages = r.total_pages;
+        // TMDB only matches whole words and word starts, so a typo finds nothing. Ask again with looser
+        // queries (and the closest title in the library) and keep only what is close to what was typed.
+        const titled = found.filter((x) => x.media_type === 'movie' || x.media_type === 'tv');
+        exactRemote = titled.length;
+        if (page === 1 && titled.length < 3) {
+          const extra = [...(closest && normalize(closest) !== normalize(q) ? [closest] : []), ...relaxedQueries(q)].slice(0, 3);
+          const more = (await Promise.all(extra.map((x) => tmdb.searchMulti(x, 1).then((res) => res.results, () => [] as TmdbSearchResult[])))).flat();
+          const have = new Set(titled.map((x) => `${x.media_type}:${x.id}`));
+          const fresh = new Map<string, TmdbSearchResult>();
+          for (const x of more) {
+            const key = `${x.media_type}:${x.id}`;
+            if ((x.media_type === 'movie' || x.media_type === 'tv') && !have.has(key) && !fresh.has(key)) fresh.set(key, x);
+          }
+          const close = fuzzyFilter(q, [...fresh.values()], (x) => [x.title, x.name, x.original_title, x.original_name], 20)
+            .sort((a, b) => b.score - a.score || (b.item.popularity ?? 0) - (a.item.popularity ?? 0))
+            .map((c) => c.item);
+          if (close.length) {
+            found = [...found, ...close];
+            totalPages = Math.max(totalPages, 1);
+          }
+        }
+        results = await forViewer(ctx, req.user!.id, cards(ctx, found));
       } catch (err) {
         error = (err as Error).message;
       }
     }
-    return { library: await forViewer(ctx, req.user!.id, local), results, totalPages, error };
+    const library = await forViewer(ctx, req.user!.id, local);
+    // Nothing matched what was typed, so everything shown is a close spelling.
+    const fuzzy = !exactLocal && !exactRemote && (library.length > 0 || results.length > 0);
+    return { library, results, totalPages, error, fuzzy };
   });
 
   /** How many cast members a title page shows. */

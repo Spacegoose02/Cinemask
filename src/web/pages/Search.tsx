@@ -11,6 +11,8 @@ interface SearchResponse {
   results: MediaCardData[];
   totalPages: number;
   error: string | null;
+  /** True when nothing matched exactly and these are close spellings. */
+  fuzzy?: boolean;
 }
 
 export function SearchPage() {
@@ -22,6 +24,7 @@ export function SearchPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">{t('Results for “{q}”', { q })}</h1>
       {res.data?.error && <Alert>{res.data.error}</Alert>}
+      {res.data?.fuzzy && <p className="text-muted">{t('Nothing matched exactly. Showing close spellings.')}</p>}
       {res.data && res.data.library.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-lg font-semibold">{t('In your library')}</h2>

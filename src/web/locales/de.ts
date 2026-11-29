@@ -149,6 +149,7 @@ const messages: Record<string, string> = {
   "No books found.": "Keine Bücher gefunden.",
   "No followed artists yet. Open an artist from Find music to follow them.": "Noch keinen Künstlern gefolgt. Öffne einen Künstler unter „Musik finden“, um ihm zu folgen.",
   "No matches.": "Keine Treffer.",
+  "Nothing matched exactly. Showing close spellings.": "Keine genauen Treffer. Ähnliche Schreibweisen werden angezeigt.",
   "No requests here. Find something with the search bar and press Request.": "Keine Anfragen. Such etwas über die Suchleiste und tippe auf Anfragen.",
   "Not out yet": "Noch nicht erschienen",
   "Not out yet, expected {date}": "Noch nicht erschienen, erwartet am {date}",
