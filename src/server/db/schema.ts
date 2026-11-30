@@ -327,6 +327,13 @@ export const monitored = sqliteTable(
     seriesType: text('series_type', { enum: SERIES_TYPES }).notNull().default('standard'),
     /** Kept on purpose: the storage manager never suggests or deletes it. */
     keep: integer('keep', { mode: 'boolean' }).notNull().default(false),
+    /** Searches in a row that found only releases over the size limit (see autoRaiseSizeAfter). */
+    oversizeStrikes: integer('oversize_strikes').notNull().default(0),
+    /** When the size limit was last raised automatically, and what it was before (MB; null was the default). */
+    sizeRaisedAt: integer('size_raised_at'),
+    sizeRaisedFrom: integer('size_raised_from'),
+    /** Off once someone undoes an automatic raise: this title's limit is then left as set. */
+    autoSize: integer('auto_size', { mode: 'boolean' }).notNull().default(true),
   },
   (t) => [uniqueIndex('monitored_kind_tmdb').on(t.kind, t.tmdbId)],
 );
@@ -489,6 +496,43 @@ export const downloads = sqliteTable(
   },
   (t) => [index('downloads_status_idx').on(t.status), index('downloads_monitored_idx').on(t.monitoredId)],
 );
+
+/**
+ * Why the last automatic search of a title didn't get something it wants: one row per episode still
+ * wanted (season and episode -1 for a movie). Rows go when a search grabs it; the notification center
+ * only shows rows for things still missing.
+ */
+export const SEARCH_OUTCOMES = ['oversize', 'rejected', 'not_found'] as const;
+export type SearchOutcome = (typeof SEARCH_OUTCOMES)[number];
+
+export const searchOutcomes = sqliteTable(
+  'search_outcomes',
+  {
+    monitoredId: integer('monitored_id')
+      .notNull()
+      .references(() => monitored.id, { onDelete: 'cascade' }),
+    season: integer('season').notNull(),
+    episode: integer('episode').notNull(),
+    reason: text('reason', { enum: SEARCH_OUTCOMES }).notNull(),
+    /** The most common rejection, for "rejected". */
+    detail: text('detail'),
+    /** Releases the search found for this episode or movie. */
+    found: integer('found').notNull().default(0),
+    /** For "oversize": the smallest release found (bytes per episode or movie) and the limit then. */
+    smallest: integer('smallest'),
+    sizeLimit: integer('size_limit'),
+    searchedAt: integer('searched_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.monitoredId, t.season, t.episode] })],
+);
+
+/** Notification center items a manager dismissed; one comes back when its fingerprint changes. */
+export const noticeDismissals = sqliteTable('notice_dismissals', {
+  key: text('key').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  dismissedBy: integer('dismissed_by').references(() => users.id, { onDelete: 'set null' }),
+  dismissedAt: integer('dismissed_at').notNull(),
+});
 
 export const blocklist = sqliteTable('blocklist', {
   id: integer('id').primaryKey({ autoIncrement: true }),

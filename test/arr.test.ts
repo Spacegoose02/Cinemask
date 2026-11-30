@@ -776,7 +776,7 @@ describe('request → download → import', () => {
 
   it('holds an oversize pick until a manager confirms it, or skips it, as set', async () => {
     indexerReturns([{ title: 'Paddington.2014.1080p.BluRay.x264-BIG', size: 8 * 1024 ** 3, seeders: 90 }]);
-    await owner.req('PUT', '/api/settings/downloading', { maxMovieSizeGb: 4, oversize: 'skip' });
+    await owner.req('PUT', '/api/settings/downloading', { maxMovieSizeGb: 4, oversize: 'skip', autoRaiseSizeAfter: 0 });
     const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149 })).json();
     expect((await owner.req('POST', `/api/monitored/${m.id}/search`, {})).json().grabbed).toBe(0);
     expect(grabbed()).toEqual([]);

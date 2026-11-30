@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Alert } from '../components/ui';
 import { useRootFolders } from '../components/MediaActions';
 import { MatchPicker } from '../components/MatchPicker';
@@ -389,7 +390,9 @@ function ManualImport() {
 
 export function DownloadsPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'queue' | 'history' | 'import'>('queue');
+  const [params] = useSearchParams();
+  // The notification center links straight to files waiting for review.
+  const [tab, setTab] = useState<'queue' | 'history' | 'import'>(params.get('tab') === 'import' ? 'import' : params.get('tab') === 'history' ? 'history' : 'queue');
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
   const [destination, setDestination] = useState('downloads');

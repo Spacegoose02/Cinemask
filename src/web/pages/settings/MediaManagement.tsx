@@ -258,6 +258,19 @@ export function MediaManagementSettings() {
             <option value="skip">Don't download it</option>
           </select>
         </Field>
+        {(d.values.oversize ?? 'warn') !== 'warn' && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Raise a title's limit after" hint="Searches in a row that found only bigger releases. Its own limit then fits the smallest one, so later episodes come in by themselves. 0 is off.">
+              <input className="input w-28" type="number" min={0} max={20} value={d.values.autoRaiseSizeAfter ?? 2} onChange={(e) => d.set('autoRaiseSizeAfter', Number(e.target.value))} />
+            </Field>
+            <Field label="Never raise episodes past (GB)">
+              <input className="input w-28" type="number" min={0.5} step={0.5} value={d.values.autoRaiseMaxEpisodeGb ?? 10} onChange={(e) => d.set('autoRaiseMaxEpisodeGb', Number(e.target.value))} />
+            </Field>
+            <Field label="Never raise movies past (GB)">
+              <input className="input w-28" type="number" min={0.5} step={0.5} value={d.values.autoRaiseMaxMovieGb ?? 40} onChange={(e) => d.set('autoRaiseMaxMovieGb', Number(e.target.value))} />
+            </Field>
+          </div>
+        )}
         <div className="space-y-2">
           <span className="label">Episode size by length</span>
           <p className="hint">
