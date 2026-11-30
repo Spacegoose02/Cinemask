@@ -4,9 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-11-30
+
 ### Added
 - **Notification center.** A new Notifications page for managers (with a badge for what needs you) gathers everything standing between you and a full season or a complete collection: releases that were found but are all over the size limit, big downloads waiting for a yes, searches where every release was rejected (with the main reason, such as no seeders or the wrong quality), searches that found nothing, failed and stalled downloads, files waiting for review, seasons with gaps, and collections missing a movie. Each one has a quick action where it makes sense: Grab anyway, Raise limit for this show, Search again, Download it, Import again, Get missing movies, or Dismiss. A dismissed notice comes back when its problem changes (a new episode joins it, say).
 - **Size limits that adapt.** When big releases are set to "Ask me first" or "Don't download it" and a title's searches keep finding only releases over its limit (2 searches in a row by default), its own limit is raised to fit the smallest one, rounded up to the next 0.5 GB and never past a cap (10 GB per episode, 40 GB per movie). That search then grabs it, and later episodes come in by themselves. Each raise shows in the notification center with an Undo, which also stops that title being raised again. Set it up in Settings → Media management, or turn it off per title under Folder, size and more.
+- **Search tolerates small typos.** When exact hits come up short, Library search falls back to close matches that allow for small misspellings, word starts and spacing. TMDB only matches whole words and word starts, so when it finds little, search asks again with looser queries and the closest library title, keeping only close matches. The page says when it is showing close spellings.
 
 ## [0.44.0] - 2026-11-28
 
