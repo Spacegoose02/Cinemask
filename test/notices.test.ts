@@ -115,6 +115,15 @@ describe('notification center', () => {
     expect((await notices()).filter((x) => x.type === 'oversize')).toEqual([]);
   });
 
+  it('counts a manual search like an automatic one', async () => {
+    await owner.req('PUT', '/api/settings/downloading', { maxMovieSizeGb: 4, oversize: 'skip', autoRaiseSizeAfter: 0 });
+    indexerReturns([{ title: 'Paddington.2014.1080p.BluRay.x264-BIG', size: 8 * GB }]);
+    const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
+    expect(await notices()).toEqual([]);
+    expect((await owner.req('GET', `/api/monitored/${m.id}/releases`)).json().releases).toHaveLength(1);
+    expect((await notices()).find((n) => n.type === 'oversize')).toMatchObject({ monitoredId: m.id, sizes: { smallest: 8 * GB, limit: 4 * GB } });
+  });
+
   it('raises a show’s limit by itself after searches keep finding only big episodes, and can undo it', async () => {
     await owner.req('PUT', '/api/settings/downloading', { maxEpisodeSizeGb: 1, oversize: 'skip', autoRaiseSizeAfter: 2, autoRaiseMaxEpisodeGb: 10 });
     const m = (await owner.req('POST', '/api/monitored', { kind: 'show', tmdbId: 82728, search: false })).json();

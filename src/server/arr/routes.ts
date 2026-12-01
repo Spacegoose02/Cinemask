@@ -21,7 +21,7 @@ import { parseRelease } from './parser.js';
 import { QUALITY_IDS } from './quality.js';
 import { formatBody, getFormat, listFormats, PRESETS } from './formats.js';
 import { applyGuideProfile, forgetGuideCache, formatsFor, loadGuide, syncLinkedProfiles } from './trash.js';
-import { autoSearch, confirmHeld, defaultMaxSize, explainedSearch, grab, MANUAL_TYPES, manualSearch, rememberedManual, rememberedRelease, searchMonitored, upgradeSearch } from './search.js';
+import { autoSearch, confirmHeld, defaultMaxSize, explainedSearch, grab, MANUAL_TYPES, manualSearch, maxSizeFor, rememberedManual, rememberedRelease, searchMonitored, upgradeSearch } from './search.js';
 import { openSecret, sealSecret } from './secrets.js';
 import { failDownload, liveStats, refreshMediaServers } from './tracker.js';
 import { deleteImportable, importFolders, listImportable, manualImport } from './manual.js';
@@ -30,6 +30,7 @@ import { bulkSearchRunning, missingTitles, searchAllMissing } from './rss.js';
 import { sanitizeSegment } from './naming.js';
 import { moveToRoot, scanFolder, titleOnDisk } from '../files/service.js';
 import { missingOverview, monitoredOverview } from './overview.js';
+import { recordOutcome } from '../notices/outcomes.js';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const kind = z.enum(MEDIA_KINDS);
@@ -280,11 +281,17 @@ export async function arrRoutes(app: FastifyInstance) {
     if (body.seriesType && before.kind !== 'show') throw badRequest('Only shows have a series type');
     if (body.profileId && !getProfile(ctx, body.profileId)) throw badRequest('Unknown quality profile');
     if (body.rootId !== undefined && body.rootId !== (before.rootId ?? 'default')) {
+      let moved;
       try {
         assertRoot(ctx, before.kind, body.rootId);
-        moveToRoot(ctx, before, body.rootId);
+        moved = moveToRoot(ctx, before, body.rootId);
       } catch (err) {
         throw badRequest((err as Error).message);
+      }
+      // Files went to another root folder: log it like any move, and have Plex/Jellyfin pick it up now.
+      if (moved.path && moved.path !== before.path) {
+        audit(db(), req, 'files.moved', { target: before.title, details: { from: before.path, to: moved.path, rootId: body.rootId } });
+        void refreshMediaServers(ctx);
       }
     }
     const changes = {
@@ -429,6 +436,10 @@ export async function arrRoutes(app: FastifyInstance) {
     const f = parse(z.object({ season: z.coerce.number().int().min(0).optional(), episode: z.coerce.number().int().min(0).optional() }), req.query);
     const row = getMonitored(id);
     const { decisions, errors } = await searchMonitored(ctx, row, f);
+    // What it found for episodes still wanted counts like an automatic search on the Notifications page
+    // (too big, all rejected, nothing found), so a manual look doesn't leave the page saying nothing's wrong.
+    const wanted = wantedTarget(ctx, row, f);
+    if (wanted && !errors.length) recordOutcome(ctx, row, wanted, decisions, maxSizeFor(ctx, row));
     // Releases already sent for this title, newest first, so the list can mark them where they are.
     const sent = new Map<string, string>();
     for (const d of db().select({ title: downloads.title, status: downloads.status }).from(downloads).where(eq(downloads.monitoredId, id)).orderBy(desc(downloads.addedAt)).all()) {

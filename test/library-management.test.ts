@@ -166,6 +166,13 @@ describe('file management, calendar and health', () => {
     expect(fs.existsSync(path.join(folder, 'paddington.mkv'))).toBe(true);
     expect(t.app.ctx.dbHandle.sqlite.prepare('SELECT path, file_path AS f FROM monitored WHERE id = ?').get(m.id)).toEqual({ path: folder, f: path.join(folder, 'paddington.mkv') });
     expect((await owner.req('POST', '/api/files/show/82728/move', { rootId: 'default' })).statusCode).toBe(404);
+
+    // "Folder, size and more" moves the files too, and logs it as a move.
+    expect((await owner.req('PATCH', `/api/monitored/${m.id}`, { rootId: 'kids' })).statusCode).toBe(200);
+    expect(fs.existsSync(path.join(kids, 'Paddington (2014)', 'paddington.mkv'))).toBe(true);
+    expect(fs.existsSync(folder)).toBe(false);
+    const moves = t.app.ctx.dbHandle.sqlite.prepare("SELECT action FROM audit_log WHERE action = 'files.moved'").all();
+    expect(moves).toHaveLength(3);
   });
 
   it('prefers a folder tagged with the TMDB id', async () => {
