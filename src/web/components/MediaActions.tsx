@@ -139,7 +139,7 @@ function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullabl
           <label className="block">
             <span className="label">Folder</span>
             <RootPicker roots={roots} value={rootId} onChange={setRootId} />
-            {mon.path && rootId !== (mon.rootId ?? 'default') && <span className="hint block">The files already downloaded move to the new folder.</span>}
+            {mon.path && rootId !== (mon.rootId ?? 'default') && <span className="hint block">The whole folder moves there when you save, and Plex/Jellyfin are asked to rescan.</span>}
           </label>
         )}
         <fieldset className="space-y-1">
@@ -668,7 +668,8 @@ export function MediaActions({ m }: { m: MediaDetail }) {
           </button>
         </>
       )}
-      {isManager && roots.length > 1 && lookup.data?.folder && (
+      {/* Monitored titles change folder under "Folder, size and more"; this is for the ones Cinemask only found on disk. */}
+      {isManager && !(mon && 'profileId' in mon) && roots.length > 1 && lookup.data?.folder && (
         <button className="btn-secondary" onClick={() => setMoving(true)}>
           Move to folder
         </button>
