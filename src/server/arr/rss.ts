@@ -1,4 +1,4 @@
-import { asc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
 import { monitored, type MediaKind } from '../db/schema.js';
 import { decide, type Decision } from './decision.js';
@@ -6,7 +6,8 @@ import { CATEGORIES, searchIndexer } from './indexers.js';
 import { wantedTarget, type MonitoredRow } from './monitor.js';
 import { normalizeTitle, parseRelease } from './parser.js';
 import { getProfile } from './profiles.js';
-import { autoSearch, decideOptions, enabledIndexers, grabBest, retryAfterDelay } from './search.js';
+import { autoSearch, decideOptions, enabledIndexers, grabBest, maxSizeFor, retryAfterDelay } from './search.js';
+import { recordOutcome } from '../notices/outcomes.js';
 import { blocklist } from '../db/schema.js';
 
 /**
@@ -50,6 +51,13 @@ export async function rssSync(ctx: AppContext): Promise<{ checked: number; grabb
   for (const [id, decisions] of perTitle) {
     const row = rows.find((r) => r.id === id)!;
     grabbed += await grabBest(ctx, row, decisions).catch(() => 0);
+    // What it saw but couldn't grab (only too-big releases, say) goes on the Notifications page, for
+    // just the episodes these releases are about: RSS only shows the newest releases, so it says
+    // nothing about the rest.
+    const target = wantedTarget(ctx, row);
+    if (!target) continue;
+    const seen = target.kind === 'movie' ? target : { ...target, episodes: (target.episodes ?? []).filter((e) => decisions.some((d) => d.covers?.season === e.season && d.covers.episodes.includes(e.episode))) };
+    if (seen.kind === 'movie' || seen.episodes?.length) recordOutcome(ctx, row, seen, decisions, maxSizeFor(ctx, row));
   }
   for (const [id, decisions] of delayed) if (!perTitle.has(id)) retryAfterDelay(ctx, rows.find((r) => r.id === id)!, decisions);
   return { checked, grabbed };
@@ -58,15 +66,18 @@ export async function rssSync(ctx: AppContext): Promise<{ checked: number; grabb
 /** Periodic full search for missing items, oldest-searched first, a few at a time to be kind to indexers. */
 export async function searchMissing(ctx: AppContext, hours: number, batch = 10): Promise<number> {
   const cutoff = Date.now() - hours * 60 * 60 * 1000;
-  const rows = ctx.db
+  // Titles with nothing wanted are never searched, so they never stop being "oldest searched". Walk
+  // past them rather than taking a fixed few from the top, or they'd crowd out the ones missing something.
+  const rows: MonitoredRow[] = [];
+  for (const r of ctx.db
     .select()
     .from(monitored)
-    .where(or(isNull(monitored.lastSearchAt), lt(monitored.lastSearchAt, cutoff)))
+    .where(and(eq(monitored.monitored, true), or(isNull(monitored.lastSearchAt), lt(monitored.lastSearchAt, cutoff))))
     .orderBy(asc(monitored.lastSearchAt))
-    .limit(batch * 3)
-    .all()
-    .filter((r) => r.monitored && wantedTarget(ctx, r))
-    .slice(0, batch);
+    .all()) {
+    if (wantedTarget(ctx, r)) rows.push(r);
+    if (rows.length >= batch) break;
+  }
   let grabbed = 0;
   for (const r of rows) grabbed += await autoSearch(ctx, r).catch(() => 0);
   return grabbed;

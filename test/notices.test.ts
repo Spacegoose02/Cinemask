@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rssSync, searchMissing } from '../src/server/arr/rss.js';
 import { Client, createUser, makeApp, setupOwner } from './helpers.js';
 import { bodyText, fakeFetch, torrentFile, tmdbRoutes } from './fakes.js';
 
@@ -122,6 +123,26 @@ describe('notification center', () => {
     expect(await notices()).toEqual([]);
     expect((await owner.req('GET', `/api/monitored/${m.id}/releases`)).json().releases).toHaveLength(1);
     expect((await notices()).find((n) => n.type === 'oversize')).toMatchObject({ monitoredId: m.id, sizes: { smallest: 8 * GB, limit: 4 * GB } });
+  });
+
+  it('the hourly missing search gets past titles with nothing wanted, and RSS reports what it had to skip', async () => {
+    await owner.req('PUT', '/api/settings/downloading', { maxMovieSizeGb: 4, maxEpisodeSizeGb: 1, oversize: 'skip', autoRaiseSizeAfter: 0 });
+    indexerReturns([{ title: 'Paddington.2014.1080p.BluRay.x264-BIG', size: 8 * GB }]);
+    // Shows with no episodes to look for, never searched, so always "oldest searched".
+    const sqlite = t.app.ctx.dbHandle.sqlite;
+    const profile = (sqlite.prepare('SELECT id FROM quality_profiles LIMIT 1').get() as { id: number }).id;
+    for (let i = 1; i <= 5; i++) sqlite.prepare("INSERT INTO monitored (kind, tmdb_id, title, profile_id, added_at) VALUES ('show', ?, ?, ?, ?)").run(900000 + i, `Done ${i}`, profile, Date.now());
+    const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
+    await searchMissing(t.app.ctx, 12, 1);
+    expect((await notices()).find((n) => n.type === 'oversize')).toMatchObject({ monitoredId: m.id });
+
+    // RSS: a new episode that's too big shows up as a notice for that episode only.
+    const show = (await owner.req('POST', '/api/monitored', { kind: 'show', tmdbId: 82728, search: false })).json();
+    indexerReturns([{ title: 'Bluey.S01E02.1080p.WEB-DL-GRP', size: 2.3 * GB }]);
+    await rssSync(t.app.ctx);
+    expect(grabbed()).toEqual([]);
+    const forShow = (await notices()).filter((n) => n.monitoredId === show.id && n.type !== 'partial_season');
+    expect(forShow).toEqual([expect.objectContaining({ type: 'oversize', scope: 'S01E02' })]);
   });
 
   it('raises a show’s limit by itself after searches keep finding only big episodes, and can undo it', async () => {
