@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Security
 - **tar updated to version 8.** Older tar versions had several high-severity flaws where a crafted archive could create symlinks outside the extraction folder. Cinemask uses tar for backups and restores.
 
+### Dependencies
+- @fastify/static moved to version 11, and 9 other packages got minor and patch updates, including vite 8.4 and vitest 5.1.2.
+
 ## [0.45.0] - 2026-11-30
 
 ### Added
