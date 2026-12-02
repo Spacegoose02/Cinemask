@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-02
+
+### Changed
+- **Changing a title's folder rescans the media server.** When a new root folder in Folder, size and more moves the files, Cinemask now asks Plex or Jellyfin to rescan and records the move in the audit log, as Move to folder does. Move to folder is now hidden for monitored titles and stays for titles Cinemask only found on disk.
+- **Manual and RSS searches feed Notifications.** A manual search records why nothing fit (too big, rejected or not found) for episodes that are still wanted, so the Notifications page matches what the search showed. RSS sync does the same when it matches a release it can't grab, such as one over the size limit.
+
+### Fixed
+- **The hourly missing search could stall.** It took the 30 titles searched longest ago and then dropped those with nothing wanted. Complete titles are never searched, so they stayed at the top and the hourly search could end up searching nothing. It now skips past them until it has a full batch.
+
 ## [0.45.0] - 2026-11-30
 
 ### Added
