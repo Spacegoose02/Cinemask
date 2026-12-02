@@ -13,6 +13,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 - **The hourly missing search could stall.** It took the 30 titles searched longest ago and then dropped those with nothing wanted. Complete titles are never searched, so they stayed at the top and the hourly search could end up searching nothing. It now skips past them until it has a full batch.
 
+### Security
+- **tar updated to version 8.** Older tar versions had several high-severity flaws where a crafted archive could create symlinks outside the extraction folder. Cinemask uses tar for backups and restores.
+
 ## [0.45.0] - 2026-11-30
 
 ### Added
