@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-06
+
 ### Added
 - **Buster, the chat assistant.** Tap the raccoon in the corner to ask for something to watch, look up titles, see what's new and request movies and shows. Managers can also ask why a download is stuck: Buster reads the queue, Notifications and the files in Downloads → Import (Needs review included), then offers to retry the import, import a file as the right episodes, run the downloads sweep or search again. He only gets the tools the person's role already has, acts with their own session (so everything lands in the audit log under their name), and anything that changes something waits for a **Confirm** click. Chats are private to each person. Turn it on in **Settings → Assistant** with an Anthropic API key (Claude Opus 5.5 by default; Sonnet 5.5 and Haiku 5.5 cost less) or an Ollama server on your network, and choose who can chat.
 
