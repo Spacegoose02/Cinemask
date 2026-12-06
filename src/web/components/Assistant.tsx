@@ -16,12 +16,31 @@ interface Chat {
   waiting: boolean;
 }
 
-const AVATAR = '/logo-128.png';
+export const AVATAR = '/logo-128.png';
+
+const ASK_EVENT = 'cinemask:ask-buster';
+
+/** Opens Buster's chat and starts a new conversation with this message, e.g. from movie night's "Ask Buster". */
+export function askBuster(text: string) {
+  window.dispatchEvent(new CustomEvent<string>(ASK_EVENT, { detail: text }));
+}
+
+/** Whether Buster is turned on for this person, and his name. */
+export const useAssistantStatus = () => useQuery({ queryKey: ['assistant-status'], queryFn: () => api<{ name: string; available: boolean }>('/api/assistant/status'), staleTime: 60_000 });
 
 /** The floating raccoon button and Buster's chat panel. Shown only when an admin turned Buster on for this person's role. */
 export function AssistantLauncher() {
-  const status = useQuery({ queryKey: ['assistant-status'], queryFn: () => api<{ name: string; available: boolean }>('/api/assistant/status'), staleTime: 60_000 });
+  const status = useAssistantStatus();
   const [open, setOpen] = useState(false);
+  const [seed, setSeed] = useState<{ text: string; at: number } | null>(null);
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      setSeed({ text: (e as CustomEvent<string>).detail, at: Date.now() });
+      setOpen(true);
+    };
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, []);
   if (!status.data?.available) return null;
   return (
     <>
@@ -35,12 +54,21 @@ export function AssistantLauncher() {
           <img src={AVATAR} alt="" className="h-11 w-11" />
         </button>
       )}
-      {open && <AssistantPanel name={status.data.name} onClose={() => setOpen(false)} />}
+      {open && (
+        <AssistantPanel
+          name={status.data.name}
+          seed={seed}
+          onClose={() => {
+            setOpen(false);
+            setSeed(null);
+          }}
+        />
+      )}
     </>
   );
 }
 
-function AssistantPanel({ name, onClose }: { name: string; onClose: () => void }) {
+function AssistantPanel({ name, seed, onClose }: { name: string; seed: { text: string; at: number } | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [chatId, setChatId] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
@@ -63,14 +91,16 @@ function AssistantPanel({ name, onClose }: { name: string; onClose: () => void }
   };
 
   const send = useMutation({
-    mutationFn: (text: string) => (chatId === null ? api<Chat>('/api/assistant/chats', { body: { text } }) : api<Chat>(`/api/assistant/chats/${chatId}/messages`, { body: { text } })),
-    onMutate: (text) => {
+    // A fresh message (from "Ask Buster" elsewhere in the app) always starts a new chat.
+    mutationFn: ({ text, fresh }: { text: string; fresh?: boolean }) =>
+      chatId === null || fresh ? api<Chat>('/api/assistant/chats', { body: { text } }) : api<Chat>(`/api/assistant/chats/${chatId}/messages`, { body: { text } }),
+    onMutate: ({ text }) => {
       setError(null);
       setOptimistic(text);
       setDraft('');
     },
     onSuccess: settle,
-    onError: (e: Error, text) => {
+    onError: (e: Error, { text }) => {
       setDraft(text);
       onFail(e);
     },
@@ -97,6 +127,16 @@ function AssistantPanel({ name, onClose }: { name: string; onClose: () => void }
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [items.length, optimistic, busy]);
 
+  // Asked from elsewhere in the app: start a new chat with that message, once.
+  const seeded = useRef(0);
+  useEffect(() => {
+    if (!seed || seeded.current === seed.at) return;
+    seeded.current = seed.at;
+    setChatId(null);
+    send.mutate({ text: seed.text, fresh: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -105,7 +145,7 @@ function AssistantPanel({ name, onClose }: { name: string; onClose: () => void }
 
   const submit = () => {
     const text = draft.trim();
-    if (text && !busy) send.mutate(text);
+    if (text && !busy) send.mutate({ text });
   };
 
   return (
@@ -144,7 +184,7 @@ function AssistantPanel({ name, onClose }: { name: string; onClose: () => void }
       </div>
 
       <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto p-3 text-sm">
-        {items.length === 0 && !optimistic && <Welcome name={name} onPick={(t) => send.mutate(t)} disabled={busy} />}
+        {items.length === 0 && !optimistic && <Welcome name={name} onPick={(t) => send.mutate({ text: t })} disabled={busy} />}
         {items.map((it, i) => (
           <ChatItem key={i} item={it} busy={busy} onDecide={(approve) => it.type === 'action' && decide.mutate({ id: it.id, approve })} />
         ))}

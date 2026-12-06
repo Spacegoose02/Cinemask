@@ -111,3 +111,30 @@ describe('OIDC group mapping', () => {
     expect(roleFromGroups(s, ['family'])).toBeNull();
   });
 });
+
+describe('migration 42 (movie night shortlists)', () => {
+  it('keeps movie nights and their RSVPs while letting the film wait', () => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    db.exec('CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)');
+    for (const m of MIGRATIONS.filter((m) => m.id < 42)) {
+      db.exec(m.sql);
+      db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)').run(m.id, m.name, 0);
+    }
+    db.exec("INSERT INTO users (id, username, created_at) VALUES (1, 'mum', 0)");
+    db.exec("INSERT INTO movie_nights (id, kind, tmdb_id, title, starts_at, host_id, created_at) VALUES (3, 'movie', 8871, 'The Grinch', 10, 1, 0)");
+    db.exec("INSERT INTO movie_night_rsvps VALUES (3, 1, 'yes', 0)");
+    expect(migrate(db)).toBe(MIGRATIONS.length - 41);
+    expect(db.prepare('SELECT id, title, host_id FROM movie_nights').all()).toEqual([{ id: 3, title: 'The Grinch', host_id: 1 }]);
+    expect(db.prepare('SELECT night_id, answer FROM movie_night_rsvps').all()).toEqual([{ night_id: 3, answer: 'yes' }]);
+    db.exec('INSERT INTO movie_nights (starts_at, created_at) VALUES (20, 0)');
+    db.exec("INSERT INTO movie_night_picks (night_id, kind, tmdb_id, title, created_at) VALUES (3, 'movie', 10719, 'Elf', 0)");
+    db.exec("INSERT INTO movie_night_votes VALUES (3, 1, 'movie', 10719, 0)");
+    db.exec("DELETE FROM movie_night_picks WHERE tmdb_id = 10719");
+    expect(db.prepare('SELECT count(*) AS n FROM movie_night_votes').get()).toEqual({ n: 0 });
+    db.exec('DELETE FROM movie_nights WHERE id = 3');
+    expect(db.prepare('SELECT count(*) AS n FROM movie_night_rsvps').get()).toEqual({ n: 0 });
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    db.close();
+  });
+});

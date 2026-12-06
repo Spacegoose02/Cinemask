@@ -756,9 +756,10 @@ export const movieNights = sqliteTable(
   'movie_nights',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    kind: text('kind', { enum: MEDIA_KINDS }).notNull(),
-    tmdbId: integer('tmdb_id').notNull(),
-    title: text('title').notNull(),
+    /** The film, once picked. Null while the family is still choosing from the shortlist. */
+    kind: text('kind', { enum: MEDIA_KINDS }),
+    tmdbId: integer('tmdb_id'),
+    title: text('title'),
     year: integer('year'),
     posterPath: text('poster_path'),
     startsAt: integer('starts_at').notNull(),
@@ -784,6 +785,40 @@ export const movieNightRsvps = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     answer: text('answer', { enum: RSVP_ANSWERS }).notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.nightId, t.userId] })],
+);
+
+/** The titles the family is choosing between for a movie night. */
+export const movieNightPicks = sqliteTable(
+  'movie_night_picks',
+  {
+    nightId: integer('night_id')
+      .notNull()
+      .references(() => movieNights.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: MEDIA_KINDS }).notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
+    title: text('title').notNull(),
+    year: integer('year'),
+    posterPath: text('poster_path'),
+    addedBy: integer('added_by').references(() => users.id, { onDelete: 'set null' }),
+    addedByName: text('added_by_name'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.nightId, t.kind, t.tmdbId] })],
+);
+
+/** One vote per person per night, for a title on its shortlist (goes when the pick does). */
+export const movieNightVotes = sqliteTable(
+  'movie_night_votes',
+  {
+    nightId: integer('night_id').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: MEDIA_KINDS }).notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.nightId, t.userId] })],

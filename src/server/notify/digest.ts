@@ -12,7 +12,7 @@ const MAX = 15;
 export interface Digest {
   added: { kind: MediaKind; tmdbId: number; title: string; year: number | null }[];
   upcoming: { date: string; kind: MediaKind; tmdbId: number; title: string; detail: string }[];
-  nights: { title: string; startsAt: number }[];
+  nights: { title: string | null; startsAt: number }[];
 }
 
 const sxe = (e: { season: number; episode: number }) => `S${String(e.season).padStart(2, '0')}E${String(e.episode).padStart(2, '0')}`;
@@ -66,7 +66,7 @@ export function renderDigest(ctx: AppContext, d: Digest): { subject: string; tex
   const sections: { heading: string; rows: { text: string; href: string | null }[] }[] = [];
   if (d.added.length) sections.push({ heading: 'New this week', rows: d.added.map((a) => ({ text: `${a.title}${a.year ? ` (${a.year})` : ''}`, href: link(a.kind, a.tmdbId) })) });
   if (d.upcoming.length) sections.push({ heading: 'Coming up', rows: d.upcoming.map((u) => ({ text: `${u.date}: ${u.title}, ${u.detail}`, href: link(u.kind, u.tmdbId) })) });
-  if (d.nights.length) sections.push({ heading: 'Movie nights', rows: d.nights.map((n) => ({ text: `${n.title}, ${when(n.startsAt)}`, href: base ? `${base}/movie-nights` : null })) });
+  if (d.nights.length) sections.push({ heading: 'Movie nights', rows: d.nights.map((n) => ({ text: `${n.title ?? 'Movie night (film to be picked)'}, ${when(n.startsAt)}`, href: base ? `${base}/movie-nights` : null })) });
   const footer = 'You get this because you turned on the weekly email in Cinemask → Account → Notifications.';
   const text = [...sections.map((s) => `${s.heading}\n${s.rows.map((r) => `- ${r.text}`).join('\n')}`), footer].join('\n\n');
   const html = `<div style="font-family:system-ui,sans-serif;max-width:560px">${sections

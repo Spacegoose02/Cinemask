@@ -70,6 +70,8 @@ describe('assistant access', () => {
     const names = async (c: Client) => (await c.req('GET', '/api/assistant/tools')).json().map((x: { name: string }) => x.name);
     const user = await names(kid);
     expect(user).toContain('request_title');
+    // Everyone can get help choosing a movie night film; locking it in still checks host or manager on the route.
+    expect(user).toEqual(expect.arrayContaining(['get_movie_night', 'add_to_movie_night_shortlist', 'choose_movie_night_film']));
     expect(user).not.toContain('list_downloads');
     expect(user).not.toContain('import_file');
     expect(await names(manager)).toEqual(expect.arrayContaining(['list_downloads', 'import_file', 'retry_import']));

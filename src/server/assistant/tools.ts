@@ -166,6 +166,43 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     summary: (i) => `Request ${i.title}${i.seasons?.length ? ` (season${i.seasons.length > 1 ? 's' : ''} ${i.seasons.join(', ')})` : ''}`,
   }),
 
+  // ---- Movie night: helping the family choose from their shortlist ----
+  tool({
+    name: 'list_movie_nights',
+    description: 'Planned movie nights (and the past week\'s), each with its id, time, whether the film is decided, who is coming, and its shortlist with votes.',
+    parameters: obj({}),
+    input: z.object({}),
+    route: { method: 'GET', url: '/api/movie-nights' },
+    request: () => ({ url: '/api/movie-nights' }),
+  }),
+  tool({
+    name: 'get_movie_night',
+    description:
+      'One movie night in full: who is coming (with any kids profile age limit as maxAge), and every title on its shortlist with runtime, age rating, genres, overview, TMDB rating, family star ratings by person, votes, and whether it is on the server.',
+    parameters: obj({ nightId: { type: 'integer', minimum: 1 } }, ['nightId']),
+    input: z.object({ nightId: z.number().int().positive() }),
+    route: { method: 'GET', url: '/api/movie-nights/:id' },
+    request: (i) => ({ url: `/api/movie-nights/${i.nightId}` }),
+  }),
+  tool({
+    name: 'add_to_movie_night_shortlist',
+    description: 'Add a movie or show to a movie night\'s shortlist (find its tmdbId with search_titles first).',
+    parameters: obj({ nightId: { type: 'integer', minimum: 1 }, kind: kindSchema, tmdbId: tmdbIdSchema, title: { type: 'string', description: 'The title, shown on the confirm button' } }, ['nightId', 'kind', 'tmdbId', 'title']),
+    input: z.object({ nightId: z.number().int().positive(), kind, tmdbId: z.number().int().positive(), title: z.string().max(300) }),
+    route: { method: 'POST', url: '/api/movie-nights/:id/picks' },
+    request: (i) => ({ url: `/api/movie-nights/${i.nightId}/picks`, body: { kind: i.kind, tmdbId: i.tmdbId } }),
+    summary: (i) => `Add ${i.title} to the movie night shortlist`,
+  }),
+  tool({
+    name: 'choose_movie_night_film',
+    description: 'Lock in the film for a movie night. It must be on that night\'s shortlist. Only the host or a manager can.',
+    parameters: obj({ nightId: { type: 'integer', minimum: 1 }, kind: kindSchema, tmdbId: tmdbIdSchema, title: { type: 'string', description: 'The title, shown on the confirm button' } }, ['nightId', 'kind', 'tmdbId', 'title']),
+    input: z.object({ nightId: z.number().int().positive(), kind, tmdbId: z.number().int().positive(), title: z.string().max(300) }),
+    route: { method: 'POST', url: '/api/movie-nights/:id/choose' },
+    request: (i) => ({ url: `/api/movie-nights/${i.nightId}/choose`, body: { kind: i.kind, tmdbId: i.tmdbId } }),
+    summary: (i) => `Make it ${i.title} for movie night`,
+  }),
+
   // ---- Downloads and stuck imports (managers) ----
   tool({
     name: 'list_downloads',

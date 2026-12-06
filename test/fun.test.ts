@@ -193,6 +193,94 @@ describe('movie nights', () => {
   });
 });
 
+describe('movie night shortlists', () => {
+  let nightId: number;
+  const shortlist = (n: { shortlist: { tmdbId: number; votes: string[] }[] }) => n.shortlist.map((p) => `${p.tmdbId}:${p.votes.join('+')}`);
+
+  it('can be planned before the film is picked', async () => {
+    expect((await kid.req('POST', '/api/movie-nights', { kind: 'movie', startsAt: Date.now() + 5 * HOUR })).statusCode).toBe(400);
+    const res = await kid.req('POST', '/api/movie-nights', { startsAt: Date.now() + 5 * HOUR });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ title: null, tmdbId: null, decided: false, shortlist: [] });
+    nightId = res.json().id;
+    // The home page and digest still cope with a night that has no film yet.
+    expect((await kid.req('GET', '/api/movie-nights')).statusCode).toBe(200);
+  });
+
+  it('lets everyone add titles, once each', async () => {
+    await kid.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 1 });
+    await other.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 4 });
+    const res = await other.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 4 });
+    expect(res.statusCode).toBe(200);
+    expect(shortlist(res.json())).toEqual(['1:', '4:']);
+    expect(res.json().shortlist[1]).toMatchObject({ title: 'Up', runtime: 96, genres: ['Animation', 'Family'], addedByName: 'sibling', availability: 'on_server' });
+    expect((await other.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 999999 })).statusCode).toBe(404);
+  });
+
+  it("keeps a kids profile to titles it's allowed to see", async () => {
+    const db = t.app.ctx.dbHandle.sqlite;
+    db.prepare("UPDATE media SET certification = 'R', min_age = 17 WHERE kind = 'movie' AND tmdb_id = 2").run();
+    db.prepare('UPDATE users SET max_age = 8 WHERE id = ?').run(kidId);
+    expect((await kid.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 2 })).statusCode).toBe(403);
+    // Buster sees who is on a kids profile, to keep the pick suitable for everyone coming.
+    const detail = (await owner.req('GET', `/api/movie-nights/${nightId}`)).json();
+    expect(detail.rsvps).toEqual([expect.objectContaining({ name: 'kid', maxAge: 8 })]);
+    expect(detail.shortlist[0].overview).toContain('Paddington');
+    db.prepare('UPDATE users SET max_age = NULL WHERE id = ?').run(kidId);
+  });
+
+  it('gives everyone one vote, which moves when they vote again', async () => {
+    await kid.req('PUT', `/api/movie-nights/${nightId}/vote`, { kind: 'movie', tmdbId: 1 });
+    await kid.req('PUT', `/api/movie-nights/${nightId}/vote`, { kind: 'movie', tmdbId: 4 });
+    const res = await other.req('PUT', `/api/movie-nights/${nightId}/vote`, { kind: 'movie', tmdbId: 4 });
+    expect(shortlist(res.json())).toEqual(['1:', '4:kid+sibling']);
+    expect(res.json().shortlist[1].myVote).toBe(true);
+    expect((await other.req('PUT', `/api/movie-nights/${nightId}/vote`, { kind: 'movie', tmdbId: 3 })).statusCode).toBe(404);
+    expect(shortlist((await other.req('DELETE', `/api/movie-nights/${nightId}/vote`)).json())).toEqual(['1:', '4:kid']);
+  });
+
+  it('only lets whoever added a title, the host or a manager take it off', async () => {
+    await other.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 3 });
+    expect((await other.req('DELETE', `/api/movie-nights/${nightId}/picks/movie/1`)).statusCode).toBe(403);
+    expect((await kid.req('DELETE', `/api/movie-nights/${nightId}/picks/movie/3`)).statusCode).toBe(200);
+    await other.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 3 });
+    expect((await manager.req('DELETE', `/api/movie-nights/${nightId}/picks/movie/3`)).statusCode).toBe(200);
+    expect((await other.req('DELETE', `/api/movie-nights/${nightId}/picks/movie/3`)).statusCode).toBe(404);
+  });
+
+  it('only lets the host or a manager lock in a film from the shortlist', async () => {
+    expect((await other.req('POST', `/api/movie-nights/${nightId}/choose`, { kind: 'movie', tmdbId: 4 })).statusCode).toBe(403);
+    expect((await kid.req('POST', `/api/movie-nights/${nightId}/choose`, { kind: 'movie', tmdbId: 5 })).statusCode).toBe(400);
+    const res = await kid.req('POST', `/api/movie-nights/${nightId}/choose`, { kind: 'movie', tmdbId: 4 });
+    expect(res.json()).toMatchObject({ title: 'Up', kind: 'movie', tmdbId: 4, decided: true });
+  });
+
+  it('offers ready-made shortlists from the server, and adds them in one go', async () => {
+    t.app.ctx.dbHandle.sqlite.prepare("INSERT INTO media (kind, tmdb_id, title, year, overview, runtime) VALUES ('movie', 11395, 'The Santa Clause', 1994, 'A dad becomes Santa.', 97)").run();
+    t.app.ctx.dbHandle.sqlite.prepare("INSERT INTO library_items (server, external_key, kind, title, year, tmdb_id) VALUES ('plex', '99', 'movie', 'The Santa Clause', 1994, 11395)").run();
+    expect((await kid.req('GET', '/api/movie-nights/starters')).json().map((s: { id: string }) => s.id)).toContain('holiday');
+    const holiday = (await kid.req('GET', '/api/movie-nights/starters/holiday')).json();
+    expect(holiday.items.map((i: { title: string }) => i.title)).toEqual(['The Santa Clause']);
+    const short = (await kid.req('GET', '/api/movie-nights/starters/short')).json();
+    expect(short.items.every((i: { tmdbId: number }) => [1, 4, 11395].includes(i.tmdbId))).toBe(true);
+    expect((await kid.req('GET', '/api/movie-nights/starters/nope')).statusCode).toBe(400);
+    const res = await other.req('POST', `/api/movie-nights/${nightId}/picks/bulk`, { items: [...holiday.items, { kind: 'movie', tmdbId: 1 }].map((i: { kind: string; tmdbId: number }) => ({ kind: i.kind, tmdbId: i.tmdbId })) });
+    expect(shortlist(res.json())).toEqual(['1:', '4:kid', '11395:']);
+  });
+
+  it('caps the shortlist', async () => {
+    const db = t.app.ctx.dbHandle.sqlite;
+    for (let i = 0; i < 12; i++) db.prepare("INSERT OR IGNORE INTO movie_night_picks (night_id, kind, tmdb_id, title, created_at) VALUES (?, 'movie', ?, 'Filler', 0)").run(nightId, 500 + i);
+    expect((await kid.req('POST', `/api/movie-nights/${nightId}/picks`, { kind: 'movie', tmdbId: 5 })).statusCode).toBe(409);
+  });
+
+  it('goes with its night', async () => {
+    expect((await kid.req('DELETE', `/api/movie-nights/${nightId}`)).statusCode).toBe(200);
+    expect(t.app.ctx.dbHandle.sqlite.prepare('SELECT count(*) AS n FROM movie_night_picks WHERE night_id = ?').get(nightId)).toEqual({ n: 0 });
+    expect(t.app.ctx.dbHandle.sqlite.prepare('SELECT count(*) AS n FROM movie_night_votes WHERE night_id = ?').get(nightId)).toEqual({ n: 0 });
+  });
+});
+
 describe('Wrapped', () => {
   it("sums up the household's year and the caller's own", async () => {
     const res = await kid.req('GET', '/api/wrapped');

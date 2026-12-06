@@ -1098,6 +1098,57 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       CREATE INDEX assistant_chats_user_idx ON assistant_chats (user_id, updated_at);
     `,
   },
+  {
+    id: 42,
+    name: 'movie night shortlists',
+    // A night can be planned before the film is picked, so kind, tmdb_id and title become optional.
+    // SQLite can't drop NOT NULL, so the table is rebuilt; RSVPs would cascade away, so they're set aside.
+    sql: `
+      CREATE TABLE movie_night_rsvps_keep AS SELECT * FROM movie_night_rsvps;
+      CREATE TABLE movie_nights_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT CHECK (kind IN ('movie','show')),
+        tmdb_id INTEGER,
+        title TEXT,
+        year INTEGER,
+        poster_path TEXT,
+        starts_at INTEGER NOT NULL,
+        note TEXT,
+        host_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        host_name TEXT,
+        reminded_at INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO movie_nights_new (id, kind, tmdb_id, title, year, poster_path, starts_at, note, host_id, host_name, reminded_at, created_at)
+        SELECT id, kind, tmdb_id, title, year, poster_path, starts_at, note, host_id, host_name, reminded_at, created_at FROM movie_nights;
+      DROP TABLE movie_nights;
+      ALTER TABLE movie_nights_new RENAME TO movie_nights;
+      CREATE INDEX movie_nights_starts_idx ON movie_nights(starts_at);
+      INSERT INTO movie_night_rsvps (night_id, user_id, answer, updated_at) SELECT night_id, user_id, answer, updated_at FROM movie_night_rsvps_keep;
+      DROP TABLE movie_night_rsvps_keep;
+      CREATE TABLE movie_night_picks (
+        night_id INTEGER NOT NULL REFERENCES movie_nights(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('movie','show')),
+        tmdb_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        year INTEGER,
+        poster_path TEXT,
+        added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        added_by_name TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (night_id, kind, tmdb_id)
+      );
+      CREATE TABLE movie_night_votes (
+        night_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        tmdb_id INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (night_id, user_id),
+        FOREIGN KEY (night_id, kind, tmdb_id) REFERENCES movie_night_picks(night_id, kind, tmdb_id) ON DELETE CASCADE
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
