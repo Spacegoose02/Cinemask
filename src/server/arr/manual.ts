@@ -57,8 +57,9 @@ export function listImportable(ctx: AppContext): ImportableFile[] {
       if (folders.find((f) => insideRoot(f.path, file)) !== root) continue;
       const st = fs.statSync(file);
       const rel = path.relative(root.path, file);
-      // The folder name usually carries the title and year better than the file name.
-      const top = rel.split(path.sep).length > 1 ? rel.split(path.sep)[0]! : path.basename(file);
+      // The release folder's name usually carries the title and year better than the file name. That's
+      // the folder the file sits in, not the top one, which may be the client's "completed" or a category.
+      const top = rel.split(path.sep).length > 1 ? path.basename(path.dirname(file)) : path.basename(file);
       const fromFile = parseRelease(path.basename(file));
       const fromTop = parseRelease(top);
       const season = fromFile.season ?? fromTop.season;
