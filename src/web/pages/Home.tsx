@@ -195,7 +195,7 @@ function MovieNightsRow() {
             <div className="w-14 shrink-0 overflow-hidden rounded border border-border bg-surface-2">{n.posterPath ? <img src={poster(n.posterPath, 'w185')!} alt="" loading="lazy" decoding="async" className="w-full" /> : <div className="aspect-[2/3]" />}</div>
             <div className="min-w-0 text-sm">
               <div className="text-xs text-accent">{nightWhen(n.startsAt)}</div>
-              <div className="truncate font-semibold">{n.title}</div>
+              <div className="truncate font-semibold">{n.title ?? `Film to be picked (${n.shortlist.length} on the shortlist)`}</div>
               <div className="text-muted">{n.rsvps.filter((r) => r.answer === 'yes').length} going{n.myAnswer ? '' : ' · RSVP'}</div>
             </div>
           </Link>

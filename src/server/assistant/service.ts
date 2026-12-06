@@ -69,6 +69,7 @@ function systemPrompt(user: { displayName: string | null; username: string; role
     'What you help with:',
     '- Picking something to watch: recommend from what is already on the server first (results say so), then new titles worth requesting. Give a short reason for each pick.',
     '- Finding and requesting movies and shows.',
+    '- Helping the family decide on a movie night film from its shortlist. Read the night with get_movie_night, then ask one or two quick questions if you need to (the mood tonight, the youngest viewer, how late it can run). Weigh runtime, age rating against any kids profile coming (maxAge), family star ratings, votes, and whether it is on the server. Recommend one title with a short reason, plus a runner-up, then offer to lock it in with choose_movie_night_film.',
     manager ? '- Fixing downloads and imports that are stuck: look at the queue, the notification center and the files waiting in Downloads → Import (including the Needs review folder), work out what went wrong, and fix it.' : '',
     '',
     'How to work:',
