@@ -1080,6 +1080,24 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       ALTER TABLE monitored ADD COLUMN auto_size INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    id: 41,
+    name: 'assistant chats',
+    sql: `
+      CREATE TABLE assistant_chats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        transcript TEXT NOT NULL,
+        display TEXT NOT NULL,
+        pending TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX assistant_chats_user_idx ON assistant_chats (user_id, updated_at);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

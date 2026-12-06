@@ -33,6 +33,7 @@ import { watchlistRoutes } from './watchlist/routes.js';
 import { watchmaskRoutes } from './watchmask/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { compatRoutes } from './compat/routes.js';
+import { assistantRoutes } from './assistant/routes.js';
 import { arrRoutes } from './arr/routes.js';
 import { auditRoutes } from './audit/routes.js';
 import { registerGuard } from './auth/guard.js';
@@ -197,6 +198,7 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   await app.register(watchmaskRoutes);
   await app.register(storageRoutes);
   await app.register(compatRoutes);
+  await app.register(assistantRoutes);
 
   if (config.webDir && fs.existsSync(config.webDir)) {
     await app.register(fastifyStatic, { root: path.resolve(config.webDir), wildcard: false });

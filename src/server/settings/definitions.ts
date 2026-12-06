@@ -7,6 +7,8 @@ const newAccountRole = z.enum(['user', 'manager']);
 const groupList = z.array(z.string().trim().min(1).max(200)).max(50);
 /** A download-client category or label. Clients disagree on what's allowed, so keep it simple. */
 const category = z.string().trim().max(60).regex(/^[\w .-]*$/, 'Letters, numbers, spaces, dots, dashes and underscores only');
+/** Claude models the assistant can use; Opus is the default, Sonnet and Haiku cost less. */
+export const ASSISTANT_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
 const httpUrl = z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(2000)]);
 
 /**
@@ -500,6 +502,21 @@ export const SETTINGS = {
       thePosterDb: z.boolean().default(false),
     }),
     secrets: [],
+  },
+  /** Buster, the in-app chat assistant: recommendations, requests and help with stuck imports. */
+  assistant: {
+    schema: z.object({
+      enabled: z.boolean().default(false),
+      /** Claude through the Anthropic API, or a model on an Ollama server on your network. */
+      provider: z.enum(['anthropic', 'ollama']).default('anthropic'),
+      anthropicApiKey: z.string().max(500).default(''),
+      anthropicModel: z.enum(ASSISTANT_MODELS).default('claude-opus-5-5'),
+      ollamaUrl: httpUrl.default(''),
+      ollamaModel: z.string().trim().max(200).regex(/^[\w.:/-]*$/, 'A model name like qwen3:8b').default('qwen3:8b'),
+      /** The lowest role that may chat. Buster only ever gets the tools that person's role already allows. */
+      minRole: z.enum(['user', 'manager', 'admin']).default('user'),
+    }),
+    secrets: ['anthropicApiKey'],
   },
 } as const satisfies Record<string, { schema: z.ZodObject; secrets: readonly string[] }>;
 

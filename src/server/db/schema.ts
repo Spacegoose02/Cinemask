@@ -979,3 +979,26 @@ export const musicArtists = sqliteTable('music_artists', {
   addedAt: integer('added_at').notNull(),
   checkedAt: integer('checked_at'),
 });
+
+/** Conversations with Buster, the chat assistant. Each belongs to one person and only they can open it. */
+export const assistantChats = sqliteTable(
+  'assistant_chats',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** The provider the transcript was written for; a chat can't switch providers part way. */
+    provider: text('provider').notNull(),
+    /** The provider's own message list (JSON), replayed as-is on each turn. */
+    transcript: text('transcript').notNull(),
+    /** What the chat panel shows (JSON): messages, and actions with their outcome. */
+    display: text('display').notNull(),
+    /** Actions waiting for a Confirm or Cancel click (JSON), or null. */
+    pending: text('pending'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('assistant_chats_user_idx').on(t.userId, t.updatedAt)],
+);

@@ -47,7 +47,7 @@ const TOPIC_QUERIES: Record<string, string[]> = {
   storage: ['notices', 'notice-count', 'storage', 'files', 'monitored-overview', 'monitored-missing'],
   watchmask: ['watchmask-lists', 'watchmask-member'],
   // Saving the Watchmask address or token changes which lists exist.
-  settings: ['watchmask-lists', 'watchmask-member'],
+  settings: ['watchmask-lists', 'watchmask-member', 'assistant-status'],
 };
 
 function invalidate(qc: QueryClient, topics: Set<string>) {

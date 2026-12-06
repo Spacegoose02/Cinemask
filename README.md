@@ -18,6 +18,7 @@ A self-hosted media manager for families running Plex, Jellyfin or Emby. It does
 - **Family ratings and reviews**, a "Family favorites" row and "Because you liked…" picks.
 - **Movie nights**: plan one, RSVP, and get a reminder before it starts.
 - **Games**: trivia and guess-the-scene rounds made from your own library, with a weekly leaderboard and daily streaks.
+- **Buster**, the raccoon chat assistant: ask for something to watch, get picks from your library and Discover, and request titles. Managers can ask him to sort out stuck downloads and imports. Runs on Claude or a local Ollama model, and asks before changing anything.
 - **Cinemask Wrapped**: a yearly or monthly recap with your raccoon persona, plus **badges** to collect.
 - 31 **themes** (five each of Dark, Light, Retro, Futuristic, 16-bit and Cinemas, plus Blockbuster) and a phone-friendly layout you can install to your home screen.
 
