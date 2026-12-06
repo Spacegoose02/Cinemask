@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-06
+
+### Added
+- **Family night shortlists.** Plan a movie night before you've picked the film with **Plan a family night**, then everyone adds what they'd like to watch: type a title ("The Santa Clause", "The Grinch") or start from a ready-made list of what's on the server (Family favorites, Holiday movies, Not watched yet, Short and sweet, Fine for little ones, Just added). Each title shows its runtime, age rating, genres, the family's stars and its votes. Kids profiles can only add titles rated for their age.
+- **Ways to decide.** One 👍 vote each, a random **Spin**, a **Knockout** where everyone coming takes turns crossing one off, or **Ask Buster**: he reads the shortlist, asks about the mood, the youngest viewer and how late it can run, suggests a pick and a runner-up, and offers to lock it in (with a Confirm click). The host or a manager taps **Lock it in** to settle the night.
+
 ## [0.47.1] - 2026-12-06
 
 ### Fixed
