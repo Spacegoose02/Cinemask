@@ -183,6 +183,12 @@ export function MediaManagementSettings() {
           checked={m.values.unpackArchives}
           onChange={(v) => m.set('unpackArchives', v)}
         />
+        <Toggle
+          label="Import finished downloads left in the downloads folder"
+          hint="Every few minutes, anything in the downloads folder (and its category folders, like tv or completed) that matches a movie or show Cinemask monitors is imported, even if its download failed to import or was grabbed by another app. Release folders left with nothing but .nfo files and artwork are removed."
+          checked={m.values.sweepDownloads}
+          onChange={(v) => m.set('sweepDownloads', v)}
+        />
         <Toggle label="Remove finished downloads from the client" checked={m.values.removeCompletedDownloads} onChange={(v) => m.set('removeCompletedDownloads', v)} />
         <div>
           <div className="label">Remote path mappings</div>

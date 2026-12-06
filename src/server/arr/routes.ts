@@ -25,6 +25,7 @@ import { autoSearch, confirmHeld, defaultMaxSize, explainedSearch, grab, MANUAL_
 import { openSecret, sealSecret } from './secrets.js';
 import { failDownload, liveStats, refreshMediaServers } from './tracker.js';
 import { deleteImportable, importFolders, listImportable, manualImport } from './manual.js';
+import { sweepDownloads } from './sweep.js';
 import { assertRoot, linkDestinations, listRoots } from './roots.js';
 import { bulkSearchRunning, missingTitles, searchAllMissing } from './rss.js';
 import { sanitizeSegment } from './naming.js';
@@ -610,6 +611,17 @@ export async function arrRoutes(app: FastifyInstance) {
       const r = await manualImport(ctx, { ...body, userId: req.user!.id });
       audit(db(), req, 'download.manual_import', { target: body.path, details: { kind: body.kind, tmdbId: body.tmdbId, season: body.season, episodes: body.episodes } });
       void refreshMediaServers(ctx);
+      return r;
+    } catch (err) {
+      throw badRequest((err as Error).message);
+    }
+  });
+
+  // Imports now what the downloads sweep would every few minutes, without waiting for files to settle.
+  app.post('/api/manual-import/sweep', { config: { access: 'manager', rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req) => {
+    try {
+      const r = await sweepDownloads(ctx, { now: true });
+      audit(db(), req, 'download.sweep', { details: { ...r } });
       return r;
     } catch (err) {
       throw badRequest((err as Error).message);

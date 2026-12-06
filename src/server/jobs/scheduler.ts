@@ -16,6 +16,7 @@ import type { BackupService } from '../backup/service.js';
 import { rssSync, searchMissing } from '../arr/rss.js';
 import { cleanUpSeeding, trackDownloads } from '../arr/tracker.js';
 import { scanWatchFolder } from '../arr/watch.js';
+import { sweepDownloads } from '../arr/sweep.js';
 import { refreshMonitored } from '../calendar/service.js';
 import { remindMovieNights } from '../fun/nights.js';
 import { pollReadMeABook, pollShelfmark, syncAudiobookshelf, syncBookBandit } from '../books/service.js';
@@ -148,6 +149,8 @@ export class Scheduler {
     this.downloadTasks = [
       cron.schedule('* * * * *', this.once('track', () => trackDownloads(this.app.ctx))),
       cron.schedule('*/5 * * * *', this.once('watch-folder', () => scanWatchFolder(this.app.ctx))),
+      // Finished downloads left behind (failed imports, client paths that didn't match, grabbed elsewhere).
+      cron.schedule('2-59/10 * * * *', this.once('downloads-sweep', () => sweepDownloads(this.app.ctx))),
       cron.schedule(rss, this.once('rss', () => rssSync(this.app.ctx))),
       cron.schedule('30 * * * *', this.once('missing', () => searchMissing(this.app.ctx, s.searchMissingHours))),
     ];

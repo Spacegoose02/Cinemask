@@ -333,6 +333,26 @@ function ManualImport() {
       setMsg({ kind: 'error', text: (err as Error).message });
     }
   };
+  const [sweeping, setSweeping] = useState(false);
+  const sweep = async () => {
+    setMsg(null);
+    setSweeping(true);
+    try {
+      const r = await api<{ imported: number; held: number; cleaned: number }>('/api/manual-import/sweep', { body: {} });
+      const parts = [
+        `${r.imported === 1 ? '1 file' : `${r.imported} files`} imported`,
+        r.held ? `${r.held} waiting in Needs review` : null,
+        r.cleaned ? `${r.cleaned === 1 ? '1 emptied folder' : `${r.cleaned} emptied folders`} removed` : null,
+      ].filter(Boolean);
+      setMsg({ kind: 'success', text: `${parts.join(', ')}. Files that don't match a movie or show you monitor stay here to import by hand.` });
+      await qc.invalidateQueries({ queryKey: ['manual-import'] });
+      await qc.invalidateQueries({ queryKey: ['downloads'] });
+    } catch (err) {
+      setMsg({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setSweeping(false);
+    }
+  };
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">
@@ -344,6 +364,9 @@ function ManualImport() {
         </label>
         <button className="btn-secondary text-xs" onClick={() => void list.refetch()}>
           Refresh
+        </button>
+        <button className="btn-primary text-xs" disabled={sweeping} onClick={() => void sweep()} title="Imports every finished download that matches a movie or show Cinemask monitors, and removes release folders with nothing left in them">
+          {sweeping ? 'Importing…' : 'Import all matches'}
         </button>
       </div>
       {waiting > 0 && (
