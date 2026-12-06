@@ -1,4 +1,5 @@
 import type { Release } from './indexers.js';
+import { isYearSeason } from './seasons.js';
 import { parseRelease, titlesMatch, type ParsedRelease } from './parser.js';
 import type { Profile } from './profiles.js';
 import { qualityRank } from './quality.js';
@@ -10,7 +11,7 @@ export interface Target {
   altTitles?: string[];
   year: number | null;
   /** For shows: the episodes still wanted, with the quality already on disk (if any). */
-  episodes?: { season: number; episode: number; currentQuality: string | null; airDate?: string | null; currentFormatScore?: number | null; absolute?: number | null }[];
+  episodes?: { season: number; episode: number; currentQuality: string | null; airDate?: string | null; currentFormatScore?: number | null; absolute?: number | null; /** For shows filed by year (Looney Tunes): the year season and episode, as indexers and TheTVDB number it. */ disk?: { season: number; episode: number } | null }[];
   /** For movies: quality already on disk. */
   currentQuality?: string | null;
   /** For movies: the custom format score of the file on disk, when known. */
@@ -75,7 +76,14 @@ export function decide(release: Release, target: Target, profile: Profile, block
       if (season === undefined) rejections.push(`No wanted episode numbered ${parsed.absolute.join('-')}`);
       else covers = { season, episodes: hits.filter((e) => e.season === season).map((e) => e.episode) };
     } else if (parsed.season === null) rejections.push('No season or episode in the name');
-    else {
+    else if (isYearSeason(parsed.season) && !(target.episodes ?? []).some((e) => e.season === parsed.season)) {
+      // Named by year ("S1936E05", "Season 1936"): the wanted episodes filed under that year.
+      const inYear = (target.episodes ?? []).filter((e) => e.disk?.season === parsed.season);
+      const hits = parsed.fullSeason ? inYear : parsed.episodes.map((n) => inYear.find((e) => e.disk!.episode === n)).filter((e): e is NonNullable<typeof e> => Boolean(e));
+      const season = hits[0]?.season;
+      if (season === undefined || (!parsed.fullSeason && hits.length < parsed.episodes.length)) rejections.push('No wanted episodes in this release');
+      if (season !== undefined) covers = { season, episodes: hits.filter((e) => e.season === season).map((e) => e.episode) };
+    } else {
       const wantedInSeason = (target.episodes ?? []).filter((e) => e.season === parsed.season);
       const relEps = parsed.fullSeason ? wantedInSeason.map((e) => e.episode) : parsed.episodes;
       const useful = relEps.filter((n) => wantedInSeason.some((e) => e.episode === n));

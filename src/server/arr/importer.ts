@@ -16,6 +16,7 @@ import { listFormats, scoreRelease } from './formats.js';
 import { getProfile } from './profiles.js';
 import { afterImport } from '../files/after-import.js';
 import { issueFixed } from '../issues/service.js';
+import { isYearSeason, seasonNumbering } from './seasons.js';
 
 const SAMPLE_MAX = 80 * 1024 * 1024;
 
@@ -235,6 +236,8 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
     const root = rootOf(ctx, row).path;
     const seriesFolder = row.path ?? path.join(root, renderName(naming.seriesFolder, { seriesTitle: row.title, year: row.year, tmdbId: row.tmdbId }));
     const grabbed = dl.episodes ? (JSON.parse(dl.episodes) as { season: number; episodes: number[] }) : null;
+    // Shows TMDB numbers 1, 2, 3… but the library files by year (Looney Tunes): see seasons.ts.
+    const numbering = seasonNumbering(ctx, { ...row, path: seriesFolder });
     // A file that matches no episode Cinemask knows of (not synced yet, or misnamed) waits for review instead.
     const unmatched = (file: string, why: string) => {
       const held = opts.holdUnmatched ? holdForReview(ctx, row, file, mode ?? mediaSettings.importMode) : null;
@@ -256,8 +259,16 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
             .filter((e): e is NonNullable<typeof e> => Boolean(e))
         : [];
       const bySeason = numbered.filter((e) => e.season === numbered[0]?.season);
-      const season = opts.episode?.season ?? dated?.season ?? bySeason[0]?.season ?? parsed.season ?? grabbed?.season ?? null;
-      const eps = opts.episode?.episodes ?? (dated ? [dated.episode] : bySeason.length ? bySeason.map((e) => e.episode) : parsed.episodes.length ? parsed.episodes : grabbed?.episodes.length === 1 ? grabbed.episodes : []);
+      let season = opts.episode?.season ?? dated?.season ?? bySeason[0]?.season ?? parsed.season ?? grabbed?.season ?? null;
+      let eps = opts.episode?.episodes ?? (dated ? [dated.episode] : bySeason.length ? bySeason.map((e) => e.episode) : parsed.episodes.length ? parsed.episodes : grabbed?.episodes.length === 1 ? grabbed.episodes : []);
+      // Named by year ("S1936E05"): the TMDB episode that year's episode is.
+      if (isYearSeason(season) && numbering.map && eps.length) {
+        const hits = eps.map((n) => numbering.map!.fromDisk(season!, n)).filter((e): e is NonNullable<typeof e> => Boolean(e));
+        if (hits.length === eps.length && hits.every((h) => h.season === hits[0]!.season)) {
+          season = hits[0]!.season;
+          eps = hits.map((h) => h.episode);
+        }
+      }
       if (season === null || !eps.length) {
         unmatched(file, 'could not tell which episode it is');
         continue;
@@ -274,7 +285,10 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
         result.skipped.push(`${path.basename(file)}: existing file is as good or better`);
         continue;
       }
-      const values = { seriesTitle: row.title, year: row.year, season, episodes: eps, episodeTitle: epRows.length === 1 ? epRows[0]!.title : epRows.map((e) => e.title).join(' + '), quality, tmdbId: row.tmdbId };
+      // Filed the way the library already is: by year when the show's folders or media server go by year.
+      const onDisk = numbering.byYear && numbering.map ? eps.map((n) => numbering.map!.toDisk(season!, n)) : [];
+      const disk = onDisk.length && onDisk.every((d) => d && d.season === onDisk[0]!.season) ? { season: onDisk[0]!.season, episodes: onDisk.map((d) => d!.episode) } : { season, episodes: eps };
+      const values = { seriesTitle: row.title, year: row.year, season: disk.season, episodes: disk.episodes, episodeTitle: epRows.length === 1 ? epRows[0]!.title : epRows.map((e) => e.title).join(' + '), quality, tmdbId: row.tmdbId };
       const dir = path.join(seriesFolder, renderName(naming.seasonFolder, values));
       const name = naming.renameFiles ? renderName(naming.episodeFile, values) : path.parse(file).name;
       const dest = path.join(dir, `${name}${path.extname(file).toLowerCase()}`);

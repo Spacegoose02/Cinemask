@@ -3,6 +3,7 @@ import { requestAvailable } from '../notify/events.js';
 import type { AppContext } from '../context.js';
 import { libraryEpisodes, libraryItems, matchOverrides, media, monitoredEpisodes, requests, type MediaKind, type ServerType } from '../db/schema.js';
 import { localDay } from '../lib/dates.js';
+import { isYearSeason, serverKeyTranslator } from '../arr/seasons.js';
 import { bestResolution } from '../integrations/http.js';
 import { BingeBanditClient } from '../integrations/bingebandit.js';
 import { JellyfinClient } from '../integrations/jellyfin.js';
@@ -210,10 +211,12 @@ export function episodesOnServerFor(ctx: AppContext, tmdbIds: number[]): Map<num
       .innerJoin(libraryItems, eq(libraryItems.id, libraryEpisodes.libraryItemId))
       .where(and(eq(libraryItems.kind, 'show'), inArray(libraryItems.tmdbId, ids.slice(i, i + 500))))
       .all();
+    const serverKey = serverKeyTranslator(ctx, rows.some((r) => isYearSeason(r.season)) ? rows.filter((r) => isYearSeason(r.season)).map((r) => r.tmdbId!) : []);
     for (const e of rows) {
       let map = out.get(e.tmdbId!);
       if (!map) out.set(e.tmdbId!, (map = new Map()));
-      const k = `${e.season}:${e.episode}`;
+      // A server filing the show by year ("Season 1936") is read in TMDB's numbers.
+      const k = serverKey(e.tmdbId!, e.season, e.episode);
       const prev = map.get(k);
       map.set(k, {
         resolution: bestResolution([prev?.resolution ?? null, e.resolution]),

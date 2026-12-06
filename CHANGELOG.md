@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- **Shows filed by year stay filed by year.** TMDB numbers some long-running shows 1, 2, 3… (Looney Tunes, for one) while TheTVDB, Plex and most libraries file them by year (`Season 1936`, `S1936E05`). Cinemask now notices when a show's folder or media server goes by year and keeps it that way: imports go into the year folder and are named `S1936E05`, releases and files named by year are matched to the right episode, episodes already in year folders are found by Rescan, and the media server's year-numbered episodes count as already there, so they aren't downloaded again. Searches for these shows ask indexers for the year numbering too.
+- **Fix season folders.** A show filed by year whose episodes were put in numbered folders (`Season 01`…`Season 13`) gets a **Fix season folders** button in its Files section. It shows each move first, then moves the episodes (with their subtitles) into their year folders and removes the numbered folders left empty. Where the year folder already had a copy of the episode, the larger file stays and the other goes to the recycle bin.
+
 ## [0.47.0] - 2026-12-06
 
 ### Added

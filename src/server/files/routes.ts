@@ -7,7 +7,7 @@ import { monitored, monitoredEpisodes } from '../db/schema.js';
 import { refreshMediaServers } from '../arr/tracker.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
-import { applyRename, deleteFiles, deleteFolder, listFiles, moveToRoot, renamePreview, scanFolder, titleOnDisk, type DeleteScope } from './service.js';
+import { applyRename, deleteFiles, deleteFolder, fixSeasonFolders, listFiles, moveToRoot, renamePreview, scanFolder, seasonFolderFixes, titleOnDisk, type DeleteScope } from './service.js';
 import { assertRoot } from '../arr/roots.js';
 import { MEDIA_KINDS } from '../db/schema.js';
 import { autoTrailer } from '../trailers/service.js';
@@ -151,6 +151,21 @@ export async function fileRoutes(app: FastifyInstance) {
     const result = applyRename(ctx, row, body.files);
     audit(ctx.db, req, 'files.renamed', { target: row.title, details: { renamed: result.renamed, errors: result.errors.length } });
     if (result.renamed) void refreshMediaServers(ctx);
+    return result;
+  });
+
+  // Episodes of a show filed by year (Looney Tunes) that landed in "Season 07" instead of "Season 1936".
+  app.get('/api/monitored/:id/season-folders', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(idParam, req.params);
+    return seasonFolderFixes(ctx, getRow(id));
+  });
+
+  app.post('/api/monitored/:id/season-folders', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(idParam, req.params);
+    const row = getRow(id);
+    const result = fixSeasonFolders(ctx, row);
+    audit(ctx.db, req, 'files.season_folders_fixed', { target: row.title, details: { moved: result.moved, duplicates: result.duplicates, errors: result.errors.length } });
+    if (result.moved || result.duplicates) void refreshMediaServers(ctx);
     return result;
   });
 

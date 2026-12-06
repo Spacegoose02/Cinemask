@@ -70,9 +70,10 @@ export function parseRelease(raw: string): ParsedRelease {
   let cut = s.length;
   const mark = (index: number) => (cut = Math.min(cut, index));
 
-  const se = /\bS(\d{1,2})[ -]?((?:E\d{1,3}(?:[ -]?(?:E|-E?)\d{1,3})*))/i.exec(s);
+  // Seasons are numbered 1, 2, 3… or, for shows filed by year (Looney Tunes), by the year: S1936E05.
+  const se = /\bS((?:19|20)\d{2}|\d{1,2})[ -]?((?:E\d{1,3}(?:[ -]?(?:E|-E?)\d{1,3})*))/i.exec(s);
   const xFormat = /\b(\d{1,2})x(\d{2,3})(?:-?x?(\d{2,3}))?\b/i.exec(s);
-  const seasonOnly = /\b(?:S(\d{1,2})(?!\s?E\d)|Season[ -]?(\d{1,2}))\b/i.exec(s);
+  const seasonOnly = /\b(?:S((?:19|20)\d{2}|\d{1,2})(?!\s?E\d)|Season[ -]?((?:19|20)\d{2}|\d{1,2}))\b/i.exec(s);
   const daily = /\b((?:19|20)\d{2})[ -](\d{2})[ -](\d{2})\b/.exec(s);
   if (se) {
     season = Number(se[1]);

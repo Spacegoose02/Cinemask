@@ -118,6 +118,48 @@ function RenameModal({ id, onClose, onDone }: { id: number; onClose: () => void;
   );
 }
 
+/** Moves episodes of a show filed by year ("Season 1936") out of numbered folders like "Season 07". */
+function SeasonFoldersModal({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: (msg: string) => void }) {
+  const preview = useQuery({ queryKey: ['season-folders', id], queryFn: () => api<{ from: string; to: string }[]>(`/api/monitored/${id}/season-folders`) });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const apply = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ moved: number; duplicates: number; errors: string[] }>(`/api/monitored/${id}/season-folders`, { body: {} });
+      const text = `Moved ${r.moved} file${r.moved === 1 ? '' : 's'} into year folders${r.duplicates ? `; ${r.duplicates} duplicate cop${r.duplicates === 1 ? 'y' : 'ies'} went to the recycle bin` : ''}.`;
+      if (r.errors.length) setError(`${text} ${r.errors.join('; ')}`);
+      else onDone(text);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Fix season folders" onClose={onClose} wide>
+      <p className="mb-3 text-sm text-muted">
+        This show is filed by year. These episodes are in numbered season folders and move to their year folder. Where the year folder already has a copy, the larger file stays and the other goes to the recycle bin. Season folders left empty are removed.
+      </p>
+      {error && <Alert>{error}</Alert>}
+      {preview.data && !preview.data.length && <Alert kind="info">Every episode is already in its year folder.</Alert>}
+      <ul className="max-h-[55vh] space-y-2 overflow-auto text-sm">
+        {preview.data?.map((r) => (
+          <li key={r.from} className="rounded border border-border p-2">
+            <div className="break-all text-muted line-through">{r.from}</div>
+            <div className="break-all">{r.to}</div>
+          </li>
+        ))}
+      </ul>
+      {!!preview.data?.length && (
+        <button className="btn-primary mt-4" disabled={busy} onClick={apply}>
+          Move {preview.data.length} file{preview.data.length === 1 ? '' : 's'}
+        </button>
+      )}
+    </Modal>
+  );
+}
+
 function DeleteModal({ id, target, onClose, onDone }: { id: number; target: DeleteTarget; onClose: () => void; onDone: (msg: string) => void }) {
   const [unmonitor, setUnmonitor] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +300,9 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [rowMsg, setRowMsg] = useState<{ key: string; kind: 'error' | 'success' | 'info'; text: string; errors?: string[] } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [fixingSeasons, setFixingSeasons] = useState(false);
+  // Shows filed by year with episodes in numbered season folders get a "Fix season folders" button.
+  const seasonFixes = useQuery({ queryKey: ['season-folders', mon?.id], queryFn: () => api<{ from: string; to: string }[]>(`/api/monitored/${mon!.id}/season-folders`), enabled: Boolean(mon) && m.kind === 'show' });
   const [removing, setRemoving] = useState(false);
   const [trailers, setTrailers] = useState(false);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
@@ -389,6 +434,11 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
           <button className="btn-secondary" onClick={() => setRenaming(true)}>
             Rename
           </button>
+          {!!seasonFixes.data?.length && (
+            <button className="btn-secondary" title="Moves episodes in numbered season folders into the show's year folders" onClick={() => setFixingSeasons(true)}>
+              Fix season folders ({seasonFixes.data.length})
+            </button>
+          )}
           {isShow && files.data && files.data.files.length > 0 && (
             <>
               <button className="btn-secondary" title="Reads every file again to see its picture, audio and subtitles" onClick={() => run(() => readFiles(mon.id), (r: string) => r)}>
@@ -575,6 +625,17 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
       )}
 
       {renaming && <RenameModal id={mon.id} onClose={() => setRenaming(false)} onDone={done} />}
+      {fixingSeasons && (
+        <SeasonFoldersModal
+          id={mon.id}
+          onClose={() => setFixingSeasons(false)}
+          onDone={(text) => {
+            setFixingSeasons(false);
+            void qc.invalidateQueries({ queryKey: ['season-folders', mon.id] });
+            void done(text);
+          }}
+        />
+      )}
       {deleting && <DeleteModal id={mon.id} target={deleting} onClose={() => setDeleting(null)} onDone={done} />}
       {trailers && <TrailerManager monitoredId={mon.id} kind={m.kind} tmdbId={m.tmdbId} onClose={() => (setTrailers(false), void qc.invalidateQueries({ queryKey: ['local-trailers'] }))} />}
       {choosing && (

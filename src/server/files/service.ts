@@ -6,10 +6,11 @@ import { media, monitored, monitoredEpisodes, type MediaKind } from '../db/schem
 import { findVideos } from '../arr/importer.js';
 import type { MonitoredRow } from '../arr/monitor.js';
 import { renderName } from '../arr/naming.js';
-import { parseRelease } from '../arr/parser.js';
+import { parseRelease, VIDEO_EXTENSIONS } from '../arr/parser.js';
 import { insideRoot } from '../lib/paths.js';
 import { listRoots, rootOf } from '../arr/roots.js';
 import { discard } from './recycle.js';
+import { isYearSeason, seasonNumbering, type SeasonNumbering } from '../arr/seasons.js';
 
 export { insideRoot };
 
@@ -263,9 +264,10 @@ export function titleOnDisk(ctx: AppContext, kind: MediaKind, tmdbId: number, ca
  * so existing libraries can be managed without re-downloading. Tracked files that vanished
  * from disk are forgotten.
  */
-/** The season a folder stands for: "Season 2", "S02", "Series 2" or "Specials" (0). */
+/** The season a folder stands for: "Season 2", "S02", "Series 2", "Season 1936" or "Specials" (0). */
 export function seasonOfFolder(name: string): number | null {
-  const m = /^(?:season|series|s)[\s._-]*(\d{1,3})\b/i.exec(name.trim()) ?? /\bseason[\s._-]*(\d{1,3})\b/i.exec(name);
+  // "Season 1936" for shows filed by year (Looney Tunes).
+  const m = /^(?:season|series|s)[\s._-]*((?:19|20)\d{2}|\d{1,3})\b/i.exec(name.trim()) ?? /\bseason[\s._-]*((?:19|20)\d{2}|\d{1,3})\b/i.exec(name);
   if (m) return Number(m[1]);
   return /^specials?$/i.test(name.trim()) ? 0 : null;
 }
@@ -313,6 +315,7 @@ export function scanFolder(ctx: AppContext, row: MonitoredRow): { found: number;
         ctx.db.update(monitoredEpisodes).set({ filePath: null, fileQuality: null }).where(eq(monitoredEpisodes.id, e.id)).run();
       }
     }
+    const numbering = seasonNumbering(ctx, { ...row, path: folder });
     for (const file of videos) {
       const p = parseRelease(path.basename(file));
       // Fall back to the season folder name ("Season 2", "Specials") when the file name has no
@@ -322,7 +325,10 @@ export function scanFolder(ctx: AppContext, row: MonitoredRow): { found: number;
       const episodes = p.episodes.length ? p.episodes : season !== null ? episodeOfFile(file, folderSeason !== null) : [];
       if (season === null || !episodes.length) continue;
       for (const n of episodes) {
-        const e = ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.season, season), eq(monitoredEpisodes.episode, n))).get();
+        // Filed by year ("Season 1936/… S1936E05"): the TMDB episode it stands for.
+        const tmdb = isYearSeason(season) ? numbering.map?.fromDisk(season, n) : { season, episode: n };
+        if (!tmdb) continue;
+        const e = ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.season, tmdb.season), eq(monitoredEpisodes.episode, tmdb.episode))).get();
         if (!e || (e.filePath && fs.existsSync(e.filePath))) continue;
         ctx.db.update(monitoredEpisodes).set({ filePath: file, fileQuality: p.quality }).where(eq(monitoredEpisodes.id, e.id)).run();
         found++;
@@ -338,6 +344,35 @@ export interface RenameItem {
   to: string;
 }
 
+type EpisodeRow = typeof monitoredEpisodes.$inferSelect;
+
+/** Where a file holding these episodes is filed: by year when the show is (see arr/seasons.ts), else TMDB's season. */
+function filedAs(numbering: SeasonNumbering, eps: EpisodeRow[]): { season: number; episodes: number[] } {
+  const onDisk = numbering.byYear && numbering.map ? eps.map((e) => numbering.map!.toDisk(e.season, e.episode)) : [];
+  return onDisk.length && onDisk.every((d) => d && d.season === onDisk[0]!.season)
+    ? { season: onDisk[0]!.season, episodes: onDisk.map((d) => d!.episode) }
+    : { season: eps[0]!.season, episodes: eps.map((e) => e.episode) };
+}
+
+function episodeValues(row: MonitoredRow, eps: EpisodeRow[], filed: { season: number; episodes: number[] }) {
+  return {
+    seriesTitle: row.title,
+    year: row.year,
+    season: filed.season,
+    episodes: filed.episodes,
+    episodeTitle: eps.length === 1 ? eps[0]!.title : eps.map((e) => e.title).join(' + '),
+    quality: eps[0]!.fileQuality,
+    airDate: eps[0]!.airDate,
+    tmdbId: row.tmdbId,
+  };
+}
+
+function filesByPath(ctx: AppContext, row: MonitoredRow) {
+  const byPath = new Map<string, EpisodeRow[]>();
+  for (const e of episodesOf(ctx, row.id)) if (e.filePath) byPath.set(e.filePath, [...(byPath.get(e.filePath) ?? []), e]);
+  return byPath;
+}
+
 /** What renaming to the current naming settings would change. Nothing is touched. */
 export function renamePreview(ctx: AppContext, row: MonitoredRow): RenameItem[] {
   const naming = ctx.settings.get('naming');
@@ -350,49 +385,122 @@ export function renamePreview(ctx: AppContext, row: MonitoredRow): RenameItem[] 
     if (to !== row.filePath) out.push({ from: row.filePath, to });
     return out;
   }
-  const byPath = new Map<string, (typeof monitoredEpisodes.$inferSelect)[]>();
-  for (const e of episodesOf(ctx, row.id)) if (e.filePath) byPath.set(e.filePath, [...(byPath.get(e.filePath) ?? []), e]);
-  for (const [from, eps] of byPath) {
-    const values = {
-      seriesTitle: row.title,
-      year: row.year,
-      season: eps[0]!.season,
-      episodes: eps.map((e) => e.episode),
-      episodeTitle: eps.length === 1 ? eps[0]!.title : eps.map((e) => e.title).join(' + '),
-      quality: eps[0]!.fileQuality,
-      airDate: eps[0]!.airDate,
-      tmdbId: row.tmdbId,
-    };
+  // A show filed by year keeps its year folders ("Season 1936"), whatever TMDB numbers it.
+  const numbering = seasonNumbering(ctx, { ...row, path: row.path ?? folder });
+  for (const [from, eps] of filesByPath(ctx, row)) {
+    const values = episodeValues(row, eps, filedAs(numbering, eps));
     const to = path.join(folder, renderName(naming.seasonFolder, values), `${renderName(naming.episodeFile, values)}${path.extname(from).toLowerCase()}`);
     if (to !== from) out.push({ from, to });
   }
   return out;
 }
 
-/** Applies a rename preview (or the chosen subset of it). Files stay on the same disk, so this is a move, not a copy. */
-export function applyRename(ctx: AppContext, row: MonitoredRow, only?: string[]): { renamed: number; errors: string[] } {
+/**
+ * Episode files in the wrong season folder of a show filed by year: Looney Tunes episodes put in
+ * "Season 07" when the library has "Season 1936". Each moves to its year folder inside the show's
+ * current folder (renamed to the episode naming when renaming is on); nothing else about the show moves.
+ */
+export function seasonFolderFixes(ctx: AppContext, row: MonitoredRow): RenameItem[] {
+  if (row.kind !== 'show' || !row.path) return [];
+  const numbering = seasonNumbering(ctx, row);
+  if (!numbering.byYear || !numbering.map) return [];
+  const naming = ctx.settings.get('naming');
+  const out: RenameItem[] = [];
+  for (const [from, eps] of filesByPath(ctx, row)) {
+    const filed = filedAs(numbering, eps);
+    if (!isYearSeason(filed.season)) continue; // no air date to go by: left where it is
+    const dir = path.dirname(from);
+    const current = path.resolve(dir) === path.resolve(row.path) ? null : seasonOfFolder(path.basename(dir));
+    if (current === filed.season) continue;
+    // The folder the season folders sit in: the show's own, even when the file is a level deeper.
+    const showDir = current !== null ? path.dirname(dir) : dir;
+    const values = episodeValues(row, eps, filed);
+    const name = naming.renameFiles ? `${renderName(naming.episodeFile, values)}${path.extname(from).toLowerCase()}` : path.basename(from);
+    out.push({ from, to: path.join(showDir, renderName(naming.seasonFolder, values), name) });
+  }
+  return out;
+}
+
+/** Subtitles and other files named after a video ("Episode.en.srt", "Episode.nfo"), which go where it goes. */
+function sidecars(video: string): string[] {
+  const dir = path.dirname(video);
+  const stem = path.parse(video).name;
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name !== path.basename(video) && e.name.startsWith(`${stem}.`) && !VIDEO_EXTENSIONS.includes(path.extname(e.name).toLowerCase()))
+      .map((e) => path.join(dir, e.name));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Moves files as planned, with their subtitles. When a copy of the episode is already at the
+ * destination (the library had it, and a second copy was filed in the wrong folder), the larger one
+ * stays and the other goes to the recycle bin; with the recycle bin off both are left alone.
+ */
+function moveFiles(ctx: AppContext, row: MonitoredRow, items: RenameItem[]): { renamed: number; replaced: number; errors: string[] } {
   const root = rootFor(ctx, row);
-  const items = renamePreview(ctx, row).filter((i) => !only || only.includes(i.from));
   const errors: string[] = [];
   let renamed = 0;
+  let replaced = 0;
+  const point = (from: string, to: string) => {
+    if (row.kind === 'movie') ctx.db.update(monitored).set({ filePath: to }).where(eq(monitored.id, row.id)).run();
+    else ctx.db.update(monitoredEpisodes).set({ filePath: to }).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.filePath, from))).run();
+  };
+  const info = { kind: row.kind, tmdbId: row.tmdbId, title: row.title, reason: 'Duplicate copy of an episode' };
   for (const { from, to } of items) {
     try {
       assertInside(root, from);
       assertInside(root, to);
       if (!fs.existsSync(from)) throw new Error(`${path.basename(from)} is missing on disk`);
-      if (fs.existsSync(to)) throw new Error(`${path.basename(to)} already exists`);
+      const extras = sidecars(from);
+      if (fs.existsSync(to)) {
+        if (path.resolve(to) === path.resolve(from)) continue;
+        if (!ctx.settings.get('storage').recycleBin) throw new Error(`${path.basename(to)} already exists (turn on the recycle bin to keep the larger copy and set the other aside)`);
+        if (fs.statSync(from).size <= fs.statSync(to).size) {
+          // The copy already in place is as big or bigger: it stays, and the misfiled one is set aside.
+          for (const p of [from, ...extras]) discard(ctx, root, p, info);
+          point(from, to);
+          pruneEmpty(root, path.dirname(from));
+          replaced++;
+          continue;
+        }
+        for (const p of [to, ...sidecars(to)]) discard(ctx, root, p, info);
+        replaced++;
+      }
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.renameSync(from, to);
-      if (row.kind === 'movie') ctx.db.update(monitored).set({ filePath: to }).where(eq(monitored.id, row.id)).run();
-      else ctx.db.update(monitoredEpisodes).set({ filePath: to }).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.filePath, from))).run();
+      const fromStem = path.parse(from).name;
+      const toStem = path.parse(to).name;
+      for (const x of extras) {
+        const dest = path.join(path.dirname(to), `${toStem}${path.basename(x).slice(fromStem.length)}`);
+        assertInside(root, dest);
+        if (!fs.existsSync(dest)) fs.renameSync(x, dest);
+      }
+      point(from, to);
       pruneEmpty(root, path.dirname(from));
       renamed++;
     } catch (err) {
       errors.push((err as Error).message);
     }
   }
-  if (renamed) ctx.db.update(monitored).set({ path: expectedFolder(ctx, row) }).where(eq(monitored.id, row.id)).run();
-  return { renamed, errors };
+  return { renamed, replaced, errors };
+}
+
+/** Applies a rename preview (or the chosen subset of it). Files stay on the same disk, so this is a move, not a copy. */
+export function applyRename(ctx: AppContext, row: MonitoredRow, only?: string[]): { renamed: number; errors: string[] } {
+  const items = renamePreview(ctx, row).filter((i) => !only || only.includes(i.from));
+  const { renamed, replaced, errors } = moveFiles(ctx, row, items);
+  if (renamed + replaced) ctx.db.update(monitored).set({ path: expectedFolder(ctx, row) }).where(eq(monitored.id, row.id)).run();
+  return { renamed: renamed + replaced, errors };
+}
+
+/** Moves misfiled episodes into their year folders (see seasonFolderFixes) and removes the season folders left empty. */
+export function fixSeasonFolders(ctx: AppContext, row: MonitoredRow): { moved: number; duplicates: number; errors: string[] } {
+  const { renamed, replaced, errors } = moveFiles(ctx, row, seasonFolderFixes(ctx, row));
+  return { moved: renamed, duplicates: replaced, errors };
 }
 
 export type DeleteScope = { scope: 'movie' } | { scope: 'show' } | { scope: 'season'; season: number } | { scope: 'episode'; season: number; episode: number };
