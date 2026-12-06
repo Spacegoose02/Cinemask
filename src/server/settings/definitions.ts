@@ -175,6 +175,8 @@ export const SETTINGS = {
       unpackArchives: z.boolean().default(true),
       /** Movies and shows dropped here are matched on TMDB and moved into the library. Empty turns it off. */
       watchFolder: z.string().trim().max(1000).default(''),
+      /** Every few minutes, import finished downloads left in the downloads folder for titles Cinemask monitors, and clear out emptied release folders. */
+      sweepDownloads: z.boolean().default(true),
       /** Download-client category for movies and TV in the main folders. Empty uses each client's own category. */
       moviesCategory: category.default(''),
       tvCategory: category.default(''),

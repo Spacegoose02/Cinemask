@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Finished downloads left in the downloads folder are imported.** Every 10 minutes Cinemask looks through the downloads folder and its category folders (such as `tv` or `completed`) for finished releases that match a movie or show it monitors, including ones whose import failed, ones the download client dropped before they were imported, and ones grabbed by another app. Multi-episode files, season packs and show names with a year (`Wild.Kratts.2018.S05E17`) are matched. Episodes Cinemask doesn't know go to Needs review as before, and anything that matches nothing it monitors stays for Downloads → Import. **Import all matches** on Downloads → Import runs it at once, and it can be turned off in Settings → Media management.
+- **Emptied release folders are cleaned up.** After an import that moves the files, and during the sweep, a release folder holding only leftovers (.nfo, artwork, subtitles, nothing at all) is removed. Category folders and anything with a video or archive in it are never removed.
+
 ## [0.45.1] - 2026-12-02
 
 ### Changed

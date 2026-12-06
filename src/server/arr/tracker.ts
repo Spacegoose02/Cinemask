@@ -8,6 +8,7 @@ import { EmbyClient } from '../integrations/emby.js';
 import { createClient, type ClientItem } from './clients.js';
 import { importDownload, locateDownload, mapRemotePath } from './importer.js';
 import { removeUnpacked, unpackDownload } from './unpack.js';
+import { removeLeftovers } from './sweep.js';
 import { deliverLink } from './direct.js';
 import { autoSearch } from './search.js';
 import { autoTrailer } from '../trailers/service.js';
@@ -163,6 +164,8 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
         const unpacked = await unpackDownload(ctx, location);
         const r = importDownload(ctx, d.id, item.outputPath, { holdUnmatched: true });
         if (unpacked) removeUnpacked(location);
+        // Moved into the library: the release folder only holds leftovers (.nfo, artwork) now.
+        if (r.imported.length || r.held.length) removeLeftovers(ctx, location);
         if (r.imported.length) {
           imported = true;
           const row = ctx.db.select().from(monitored).where(eq(monitored.id, d.monitoredId)).get();

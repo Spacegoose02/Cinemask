@@ -37,6 +37,7 @@ export class LiveBus {
 export const JOB_TOPICS: Record<string, LiveEvent> = {
   track: { topic: 'downloads', access: 'manager' },
   'watch-folder': { topic: 'downloads', access: 'manager' },
+  'downloads-sweep': { topic: 'downloads', access: 'manager' },
   rss: { topic: 'downloads', access: 'manager' },
   missing: { topic: 'downloads', access: 'manager' },
   health: { topic: 'health', access: 'admin' },
@@ -60,7 +61,7 @@ export const JOB_TOPICS: Record<string, LiveEvent> = {
  * Jobs that run every minute or few and usually find nothing new. They only announce a run that wrote
  * something, so open tabs aren't told to refetch their pages every minute for nothing.
  */
-export const QUIET_JOBS = new Set(['track', 'watch-folder', 'rss', 'missing', 'shelfmark', 'readmeabook', 'youtube-download', 'now-playing', 'watchlists']);
+export const QUIET_JOBS = new Set(['track', 'watch-folder', 'downloads-sweep', 'rss', 'missing', 'shelfmark', 'readmeabook', 'youtube-download', 'now-playing', 'watchlists']);
 
 /** A tracker run that only moved progress bars: just the download views refetch, not every page that shows files. */
 export const PROGRESS_EVENT: LiveEvent = { topic: 'download-progress', access: 'manager' };
