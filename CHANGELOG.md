@@ -4,9 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-06
+
 ### Added
 - **Finished downloads left in the downloads folder are imported.** Every 10 minutes Cinemask looks through the downloads folder and its category folders (such as `tv` or `completed`) for finished releases that match a movie or show it monitors, including ones whose import failed, ones the download client dropped before they were imported, and ones grabbed by another app. Multi-episode files, season packs and show names with a year (`Wild.Kratts.2018.S05E17`) are matched. Episodes Cinemask doesn't know go to Needs review as before, and anything that matches nothing it monitors stays for Downloads → Import. **Import all matches** on Downloads → Import runs it at once, and it can be turned off in Settings → Media management.
 - **Emptied release folders are cleaned up.** After an import that moves the files, and during the sweep, a release folder holding only leftovers (.nfo, artwork, subtitles, nothing at all) is removed. Category folders and anything with a video or archive in it are never removed.
+
+### Fixed
+- **Manual import shows progress when you pick a title.** While the server looks the show up on TMDB and copies the file, the title you picked says it's importing and the others dim, so a slow import no longer looks like a click that did nothing. The guessed title now comes from the release folder the file is in, not the top folder (a client's "completed" folder, say), and long file names no longer push the dialog's close button out of view.
 
 ## [0.45.1] - 2026-12-02
 
