@@ -67,7 +67,8 @@ export const QUIET_JOBS = new Set(['track', 'watch-folder', 'downloads-sweep', '
 export const PROGRESS_EVENT: LiveEvent = { topic: 'download-progress', access: 'manager' };
 
 /** Writes under these never need to reach other tabs. */
-const QUIET = new Set(['auth', 'events', 'setup', 'health']);
+// assistant: a chat only matters to the tab it's in; the actions Buster runs announce themselves.
+const QUIET = new Set(['auth', 'events', 'setup', 'health', 'assistant']);
 
 /** The topic for a write to an API route: its first path segment, e.g. /api/requests/:id → requests. */
 export function topicForRoute(url: string): string | null {

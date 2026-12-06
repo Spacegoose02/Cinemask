@@ -1,3 +1,4 @@
+import { AssistantLauncher } from './Assistant';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
@@ -232,6 +233,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <main className="p-4 pb-24 md:p-8">{children}</main>
       </div>
       {tabs}
+      {me && <AssistantLauncher />}
     </div>
   );
 }

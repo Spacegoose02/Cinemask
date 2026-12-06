@@ -5,6 +5,7 @@ import { LoadError } from '../components/ui';
 import { useT } from '../lib/i18n';
 import { ActivitySettings } from './settings/Activity';
 import { ApiSettings } from './settings/ApiSettings';
+import { AssistantSettings } from './settings/Assistant';
 import { BookSettings } from './settings/Books';
 import { BackupSettings } from './settings/Backups';
 import { GeneralSettings } from './settings/General';
@@ -36,6 +37,7 @@ const TABS = [
   { path: 'users', label: 'Users', element: <UserSettings /> },
   { path: 'sign-in', label: 'Sign-in', element: <SignInSettings /> },
   { path: 'notifications', label: 'Notifications', element: <NotificationSettings /> },
+  { path: 'assistant', label: 'Assistant', element: <AssistantSettings /> },
   { path: 'api', label: 'API', element: <ApiSettings /> },
   { path: 'backups', label: 'Backups', element: <BackupSettings /> },
   { path: 'health', label: 'Health', element: <HealthSettings /> },
