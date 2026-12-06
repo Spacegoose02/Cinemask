@@ -434,6 +434,14 @@ describe('request → download → import', () => {
     const list = (await owner.req('GET', '/api/manual-import')).json();
     expect(list.files.map((f: { name: string }) => f.name).sort()).toEqual(['bluey-pilot.mkv', path.join('stuck', 'weird name.mkv')]);
 
+    // The title comes from the release folder the file sits in, not from the client's "completed" folder above it.
+    const nested = path.join(dl, 'completed', 'Barney.and.Friends.S10.720p.WEB-DL-OldT', 'Barney.and.Friends.S10E20.720p.WEB-DL-OldT.mkv');
+    fs.mkdirSync(path.dirname(nested), { recursive: true });
+    fs.writeFileSync(nested, 'episode');
+    const guessed = (await owner.req('GET', '/api/manual-import')).json().files.find((f: { path: string }) => f.path === nested);
+    expect(guessed.guess).toMatchObject({ kind: 'show', title: 'Barney and Friends', season: 10, episodes: [20] });
+    fs.rmSync(path.join(dl, 'completed'), { recursive: true });
+
     expect((await kid.req('POST', '/api/manual-import', { path: movie, kind: 'movie', tmdbId: 116149 })).statusCode).toBe(403);
     expect((await owner.req('POST', '/api/manual-import', { path: '/etc/passwd', kind: 'movie', tmdbId: 116149 })).statusCode).toBe(400);
     expect((await owner.req('POST', '/api/manual-import', { path: ep, kind: 'show', tmdbId: 82728 })).statusCode).toBe(400);

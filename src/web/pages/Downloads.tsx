@@ -271,7 +271,7 @@ function ImportDialog({ file, onDone, onClose }: { file: ImportableFile; onDone:
     const r = await api<{ imported: string[]; skipped: string[] }>('/api/manual-import', { body });
     onDone(`Imported to ${r.imported.join(', ')}${r.skipped.length ? `. Skipped: ${r.skipped.join('; ')}` : ''}`);
   };
-  if (picking) return <MatchPicker kind={kind} title={file.guess.title} heading={`Which ${kind === 'movie' ? 'movie' : 'show'} is ${file.name}?`} onPick={send} onClose={onClose} />;
+  if (picking) return <MatchPicker kind={kind} title={file.guess.title} heading={`Which ${kind === 'movie' ? 'movie' : 'show'} is ${file.name}?`} busyText="Importing… a big file can take a minute." onPick={send} onClose={onClose} />;
   return (
     <Modal title={`Import ${file.name}`} onClose={onClose}>
       <div className="space-y-3">
