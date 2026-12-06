@@ -7,11 +7,11 @@ import { useEffect, useState } from 'react';
  */
 const TOPIC_QUERIES: Record<string, string[]> = {
   requests: ['requests', 'requests-open', 'request-count', 'request-quota', 'watchlist-me', 'home-row', 'media', 'person', 'lookup', 'activity', 'search', 'discover'],
-  downloads: ['notices', 'notice-count', 'downloads', 'download-count', 'music-requests', 'files', 'file-details', 'issues', 'issue-count', 'monitored-overview', 'monitored-missing', 'activity', 'manual-import', 'media', 'person', 'calendar', 'import'],
+  downloads: ['notices', 'notice-count', 'downloads', 'download-count', 'music-requests', 'files', 'file-details', 'season-folders', 'issues', 'issue-count', 'monitored-overview', 'monitored-missing', 'activity', 'manual-import', 'media', 'person', 'calendar', 'import'],
   // The tracker moved progress bars along and nothing finished: only what shows progress.
   'download-progress': ['downloads', 'download-count', 'requests', 'requests-open'],
-  monitored: ['notices', 'notice-count', 'storage', 'library-import', 'monitored-overview', 'monitored-missing', 'files', 'media', 'person', 'calendar', 'airing', 'downloads', 'download-count', 'lookup'],
-  files: ['notices', 'notice-count', 'storage', 'files', 'file-details', 'media', 'duplicates', 'rename', 'monitored-overview', 'monitored-missing', 'library-import'],
+  monitored: ['notices', 'notice-count', 'storage', 'library-import', 'monitored-overview', 'monitored-missing', 'files', 'season-folders', 'media', 'person', 'calendar', 'airing', 'downloads', 'download-count', 'lookup'],
+  files: ['notices', 'notice-count', 'storage', 'files', 'file-details', 'media', 'duplicates', 'rename', 'season-folders', 'monitored-overview', 'monitored-missing', 'library-import'],
   'manual-import': ['notices', 'notice-count', 'manual-import', 'downloads', 'download-count', 'files'],
   import: ['notices', 'notice-count', 'import', 'files', 'monitored-overview', 'monitored-missing'],
   library: ['notices', 'notice-count', 'library', 'monitored-missing', 'library-sections', 'library-labels', 'home-row', 'media', 'person', 'airing', 'calendar', 'duplicates', 'sync-status', 'lookup'],

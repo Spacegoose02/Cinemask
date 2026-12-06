@@ -62,7 +62,9 @@ function queriesFor(ctx: AppContext, row: MonitoredRow, target: Target): SearchQ
       { type: 'search', q: `${row.title} ${row.year ?? ''}`.trim(), categories: CATEGORIES.movies },
     ];
   }
-  const seasons = [...new Set((target.episodes ?? []).map((e) => e.season))];
+  // Shows filed by year (Looney Tunes) are asked for by year: S1936E05, as indexers and TheTVDB number them.
+  const asked = (target.episodes ?? []).map((e) => (e.disk ? { ...e, season: e.disk.season, episode: e.disk.episode } : e));
+  const seasons = [...new Set(asked.map((e) => e.season))];
   // Anime is filed by absolute number ("Show - 112"), which a season search doesn't find.
   const anime: SearchQuery[] =
     row.seriesType === 'anime'
@@ -72,7 +74,7 @@ function queriesFor(ctx: AppContext, row: MonitoredRow, target: Target): SearchQ
           .map((e) => ({ type: 'search' as const, q: `${queryText(row.title)} ${String(e.absolute).padStart(2, '0')}`, categories: [...CATEGORIES.tv, ...CATEGORIES.anime] }))
       : [];
   return [...anime, ...seasons.flatMap((season) => {
-    const eps = (target.episodes ?? []).filter((e) => e.season === season);
+    const eps = asked.filter((e) => e.season === season);
     const base = { type: 'tvsearch' as const, q: queryText(row.title), tvdbId: m?.tvdbId, categories: CATEGORIES.tv };
     // Ask for single episodes when only a few are missing; otherwise ask for the season (catches packs too).
     return eps.length <= 2 ? eps.map((e) => ({ ...base, season, episode: e.episode })) : [{ ...base, season }];

@@ -9,6 +9,7 @@ import { parseRelease } from './parser.js';
 import { qualityFor, qualityRank } from './quality.js';
 import { assertRoot } from './roots.js';
 import { localDay } from '../lib/dates.js';
+import { seasonNumbering, serverKeyTranslator } from './seasons.js';
 
 export type MonitoredRow = typeof monitored.$inferSelect;
 
@@ -113,10 +114,12 @@ function serverQuality(ctx: AppContext, kind: MediaKind, tmdbId: number): Map<st
     return res ? qualityFor(res, 'webdl') : null;
   }
   const map = new Map<string, string>();
+  // A server filing the show by year ("Season 1936") is read in TMDB's numbers.
+  const serverKey = serverKeyTranslator(ctx, [tmdbId]);
   for (const item of items) {
     for (const e of ctx.db.select().from(libraryEpisodes).where(eq(libraryEpisodes.libraryItemId, item.id)).all()) {
       const q = e.resolution ? qualityFor(e.resolution, 'webdl') : 'Unknown';
-      map.set(`${e.season}:${e.episode}`, q);
+      map.set(serverKey(tmdbId, e.season, e.episode), q);
     }
   }
   return map;
@@ -125,6 +128,12 @@ function serverQuality(ctx: AppContext, kind: MediaKind, tmdbId: number): Map<st
 /** Animation made in Japanese: released by fansub and anime groups with absolute numbers. */
 export const looksLikeAnime = (show: { original_language?: string; genres: { id: number; name: string }[] }) => show.original_language === 'ja' && show.genres.some((g) => g.id === 16);
 
+/** Filed by year (Looney Tunes): indexers number it by year too, so searches ask for S1936E05. Null for other shows. */
+function yearNumbers(ctx: AppContext, row: MonitoredRow) {
+  const numbering = seasonNumbering(ctx, row);
+  return (season: number, episode: number) => (numbering.byYear && numbering.map && season > 0 ? numbering.map.toDisk(season, episode) : null);
+}
+
 /** What still needs downloading (missing, or upgradable) for a monitored title. Null when nothing is wanted. */
 export function wantedTarget(ctx: AppContext, row: MonitoredRow, filter?: SearchFilter): Target | null {
   const profile = searchProfile(ctx, row.profileId);
@@ -132,13 +141,14 @@ export function wantedTarget(ctx: AppContext, row: MonitoredRow, filter?: Search
   if (filter?.replace) {
     // Everything in scope counts as missing, so even a file at the cutoff gets a new copy.
     if (row.kind === 'movie') return { kind: 'movie', title: row.title, year: row.year, currentQuality: null };
+    const disk = yearNumbers(ctx, row);
     const eps = ctx.db
       .select()
       .from(monitoredEpisodes)
       .where(eq(monitoredEpisodes.monitoredId, row.id))
       .all()
       .filter((e) => (filter.season === undefined || e.season === filter.season) && (filter.episode === undefined || e.episode === filter.episode) && (e.filePath || (e.airDate && e.airDate <= today())))
-      .map((e) => ({ season: e.season, episode: e.episode, airDate: e.airDate, absolute: e.absoluteNumber, currentQuality: null, currentFormatScore: null }));
+      .map((e) => ({ season: e.season, episode: e.episode, airDate: e.airDate, absolute: e.absoluteNumber, disk: disk(e.season, e.episode), currentQuality: null, currentFormatScore: null }));
     return eps.length ? { kind: 'show', title: row.title, year: row.year, episodes: eps } : null;
   }
   if (row.kind === 'movie') {
@@ -148,6 +158,7 @@ export function wantedTarget(ctx: AppContext, row: MonitoredRow, filter?: Search
     return { kind: 'movie', title: row.title, year: row.year, currentQuality: current, currentFormatScore: score };
   }
   const onServer = serverQuality(ctx, 'show', row.tmdbId) as Map<string, string>;
+  const disk = yearNumbers(ctx, row);
   const eps = ctx.db
     .select()
     .from(monitoredEpisodes)
@@ -163,6 +174,7 @@ export function wantedTarget(ctx: AppContext, row: MonitoredRow, filter?: Search
       episode: e.episode,
       airDate: e.airDate,
       absolute: e.absoluteNumber,
+      disk: disk(e.season, e.episode),
       currentQuality: e.fileQuality ?? onServer.get(`${e.season}:${e.episode}`) ?? null,
       currentFormatScore: e.fileQuality ? e.fileFormatScore : null,
     }))
@@ -201,6 +213,7 @@ export function upgradeTarget(ctx: AppContext, row: MonitoredRow, profile: Profi
     return { kind: 'movie', title: row.title, year: row.year, currentQuality: current, currentFormatScore: score };
   }
   const onServer = serverQuality(ctx, 'show', row.tmdbId) as Map<string, string>;
+  const disk = yearNumbers(ctx, row);
   const eps = ctx.db
     .select()
     .from(monitoredEpisodes)
@@ -209,7 +222,7 @@ export function upgradeTarget(ctx: AppContext, row: MonitoredRow, profile: Profi
     .filter((e) => (filter?.season === undefined ? e.season > 0 : e.season === filter.season) && (filter?.episode === undefined || e.episode === filter.episode))
     .map((e) => {
       const current = actualQuality(e.fileQuality, e.fileRelease, onServer.get(`${e.season}:${e.episode}`));
-      return { season: e.season, episode: e.episode, airDate: e.airDate, currentQuality: current, currentFormatScore: e.fileQuality && current === e.fileQuality ? e.fileFormatScore : null };
+      return { season: e.season, episode: e.episode, airDate: e.airDate, disk: disk(e.season, e.episode), currentQuality: current, currentFormatScore: e.fileQuality && current === e.fileQuality ? e.fileFormatScore : null };
     })
     .filter((e) => e.currentQuality && belowCutoff(p, e.currentQuality, e.currentFormatScore));
   return eps.length ? { kind: 'show', title: row.title, year: row.year, episodes: eps } : null;
