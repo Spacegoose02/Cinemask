@@ -1,5 +1,6 @@
 import { and, eq, gte } from "drizzle-orm";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import type { AppContext } from "../context.js";
 import { downloads, monitored, type MediaKind } from "../db/schema.js";
@@ -87,7 +88,10 @@ function releaseLike(name: string): boolean {
  * Release files and folders in the downloads folder. Download clients often file finished downloads
  * by category ("tv", "completed", "kids-tv"), so a folder that isn't itself a release is looked into once.
  */
-function candidates(downloadsPath: string, skip: string[]): string[] {
+async function candidates(
+  downloadsPath: string,
+  skip: string[],
+): Promise<string[]> {
   const out: string[] = [];
   const usable = (dir: string, e: fs.Dirent) =>
     !e.isSymbolicLink() &&
@@ -95,7 +99,7 @@ function candidates(downloadsPath: string, skip: string[]): string[] {
     !e.name.endsWith(UNPACKED) &&
     !OWN_FOLDERS.has(e.name.toLowerCase()) &&
     !skip.some((s) => path.resolve(s) === path.resolve(dir, e.name));
-  for (const e of fs.readdirSync(downloadsPath, { withFileTypes: true })) {
+  for (const e of await fsp.readdir(downloadsPath, { withFileTypes: true })) {
     if (!usable(downloadsPath, e)) continue;
     const full = path.join(downloadsPath, e.name);
     if (e.isFile() || releaseLike(e.name)) {
@@ -103,7 +107,7 @@ function candidates(downloadsPath: string, skip: string[]): string[] {
       continue;
     }
     if (!e.isDirectory()) continue;
-    for (const c of fs.readdirSync(full, { withFileTypes: true }))
+    for (const c of await fsp.readdir(full, { withFileTypes: true }))
       if (usable(full, c) && (c.isFile() || c.isDirectory()))
         out.push(path.join(full, c.name));
   }
@@ -221,9 +225,25 @@ export interface SweepResult {
  * movie or show by name. Nothing is added to the library that isn't already monitored; anything left
  * over stays for Downloads → Import. Release folders with nothing but leftovers in them are removed.
  */
-export async function sweepDownloads(
+export function sweepDownloads(
   ctx: AppContext,
   opts: { now?: boolean } = {},
+): Promise<SweepResult> {
+  // One sweep at a time: Import now while the scheduled one runs waits for that one instead of racing it.
+  running ??= sweep(ctx, opts).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+let running: Promise<SweepResult> | null = null;
+
+/** Lets requests in between releases, so a long backlog never holds the server up. */
+const breather = () => new Promise<void>((r) => setImmediate(r));
+
+async function sweep(
+  ctx: AppContext,
+  opts: { now?: boolean },
 ): Promise<SweepResult> {
   const result: SweepResult = { imported: 0, held: 0, cleaned: 0 };
   const media = ctx.settings.get("media");
@@ -268,10 +288,11 @@ export async function sweepDownloads(
   }
 
   let imported = false;
-  for (const full of candidates(
+  for (const full of await candidates(
     downloadsPath,
     [media.watchFolder].filter(Boolean),
   )) {
+    await breather();
     if (!insideRoot(downloadsPath, full)) continue;
     const name = path.basename(full);
     if (busy.has(name)) continue;
@@ -353,7 +374,7 @@ export async function sweepDownloads(
         .run();
     }
     try {
-      const r = importDownload(ctx, id, full, { holdUnmatched: true });
+      const r = await importDownload(ctx, id, full, { holdUnmatched: true });
       result.imported += r.imported.length;
       result.held += r.held.length;
       if (r.imported.length) imported = true;

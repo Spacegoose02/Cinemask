@@ -118,7 +118,7 @@ export async function manualImport(
   try {
     // A held file is Cinemask's own copy, so it moves into the library rather than staying behind.
     const mode = input.mode ?? (from.name === REVIEW_FOLDER ? 'move' : undefined);
-    result = importDownload(ctx, dl.id, input.path, { mode, episode, replace: true });
+    result = await importDownload(ctx, dl.id, input.path, { mode, episode, replace: true });
   } catch (err) {
     ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, dl.id)).run();
     throw err;

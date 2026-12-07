@@ -203,7 +203,7 @@ export function bookFolder(ctx: AppContext, book: BookRow): { root: string; dir:
  * Copies a finished book into the audiobook or book folder, keeping file names (track order).
  * For ebooks only the best file is kept (EPUB first). Every destination is checked against the root.
  */
-export function importBook(ctx: AppContext, id: number, sourcePath: string): string[] {
+export async function importBook(ctx: AppContext, id: number, sourcePath: string): Promise<string[]> {
   const book = getBook(ctx, id);
   if (!book) throw new Error('Book not found');
   let files = findBookFiles(sourcePath, book.format);
@@ -217,7 +217,7 @@ export function importBook(ctx: AppContext, id: number, sourcePath: string): str
     const rel = book.format === 'ebook' ? `${clean(book.title) || 'book'}${path.extname(f).toLowerCase()}` : path.relative(base, f).split(path.sep).map(clean).join(path.sep);
     const dest = path.join(dir, rel);
     if (!insideRoot(root, dest)) throw new Error('Refusing to write outside the book folder');
-    placeFile(f, dest, mode);
+    await placeFile(f, dest, mode);
     placed.push(dest);
   }
   setBook(ctx, id, { status: 'available', path: dir, error: null });
@@ -254,7 +254,7 @@ export async function pollShelfmark(ctx: AppContext): Promise<void> {
       continue;
     }
     try {
-      importBook(ctx, b.id, file);
+      await importBook(ctx, b.id, file);
     } catch (err) {
       failBook(ctx, b.id, (err as Error).message);
     }

@@ -122,7 +122,7 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
       ctx.db.update(downloads).set({ status: 'importing', progress: 1, completedAt: d.completedAt ?? Date.now() }).where(eq(downloads.id, d.id)).run();
       if (d.bookId && item.outputPath) {
         try {
-          importBook(ctx, d.bookId, mapRemotePath(ctx, item.outputPath));
+          await importBook(ctx, d.bookId, mapRemotePath(ctx, item.outputPath));
           ctx.db.update(downloads).set({ status: 'imported', importedAt: Date.now(), outputPath: item.outputPath }).where(eq(downloads.id, d.id)).run();
         } catch (err) {
           ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, d.id)).run();
@@ -132,7 +132,7 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
       }
       if (d.albumId && item.outputPath) {
         try {
-          importAlbum(ctx, d.albumId, mapRemotePath(ctx, item.outputPath));
+          await importAlbum(ctx, d.albumId, mapRemotePath(ctx, item.outputPath));
           ctx.db.update(downloads).set({ status: 'imported', importedAt: Date.now(), outputPath: item.outputPath }).where(eq(downloads.id, d.id)).run();
         } catch (err) {
           ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, d.id)).run();
@@ -141,7 +141,7 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
         continue;
       }
       if (!d.monitoredId && !d.bookId && !d.albumId && d.destination && item.outputPath) {
-        deliverLink(ctx, d.id, mapRemotePath(ctx, item.outputPath), ctx.settings.get('media').importMode);
+        await deliverLink(ctx, d.id, mapRemotePath(ctx, item.outputPath), ctx.settings.get('media').importMode);
         const media = ctx.settings.get('media');
         // Only once it's safely in its folder: left in the downloads folder, or not delivered, the client's copy is the only one.
         const delivered = ctx.db.select({ status: downloads.status }).from(downloads).where(eq(downloads.id, d.id)).get()?.status === 'imported';
@@ -162,7 +162,7 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
         // A download that arrived packed (RAR, 7z, zip) is unpacked first; the unpacked copy goes once it's imported.
         const location = locateDownload(ctx, item.outputPath);
         const unpacked = await unpackDownload(ctx, location);
-        const r = importDownload(ctx, d.id, item.outputPath, { holdUnmatched: true });
+        const r = await importDownload(ctx, d.id, item.outputPath, { holdUnmatched: true });
         if (unpacked) removeUnpacked(location);
         // Moved into the library: the release folder only holds leftovers (.nfo, artwork) now.
         if (r.imported.length || r.held.length) removeLeftovers(ctx, location);

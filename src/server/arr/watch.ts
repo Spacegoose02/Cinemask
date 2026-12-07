@@ -89,7 +89,7 @@ export async function scanWatchFolder(ctx: AppContext): Promise<number> {
       const existing = ctx.db.select().from(monitored).where(and(eq(monitored.kind, match.kind), eq(monitored.tmdbId, match.tmdbId))).get();
       const row = existing ?? (await monitorTitle(ctx, { kind: match.kind, tmdbId: match.tmdbId, profileId: defaultProfileId(ctx, match.kind) }));
       ctx.db.update(downloads).set({ monitoredId: row.id }).where(eq(downloads.id, dl.id)).run();
-      const result = importDownload(ctx, dl.id, full, { mode: 'move' });
+      const result = await importDownload(ctx, dl.id, full, { mode: 'move' });
       if (!result.imported.length) {
         if (result.skipped.length && result.skipped.every((r) => r.endsWith('existing file is as good or better'))) {
           throw new Error(`${row.title} is already in the library at this quality or better. Delete this copy from Downloads → Import, or import it there to replace the library file.`);

@@ -481,7 +481,7 @@ describe('request → download → import', () => {
     expect(fs.readdirSync(path.join(media, 'movies', 'Paddington (2014)'))).toHaveLength(1);
 
     // Nowhere to be found: the message says which client folder to map.
-    expect(() => importDownload(t.app.ctx, 1, '/data/Movies/Gone.mkv')).toThrow(/mapping in Settings → Media management from \/data\/Movies/);
+    await expect(importDownload(t.app.ctx, 1, '/data/Movies/Gone.mkv')).rejects.toThrow(/mapping in Settings → Media management from \/data\/Movies/);
   });
 
   it('clears history, deletes files from the import list, and finds and deletes duplicate copies', async () => {
