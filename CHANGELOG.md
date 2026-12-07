@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-07
+
 ### Fixed
 - **Cinemask no longer locks up while it imports.** Importing copied each video synchronously, so while a file was copied from the downloads share to the library share (minutes for a large episode over the network) nothing else could run: pages hung, the app showed it couldn't reach the server, and the downloads folder sweep could keep it that way for hours working through a backlog. Copies, moves and links now run in the background so the app keeps answering, the sweep pauses between releases, and only one sweep runs at a time. Copies are written as `.partial` and renamed when complete, so Plex and Jellyfin never pick up half a file.
 
