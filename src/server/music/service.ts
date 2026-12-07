@@ -159,7 +159,7 @@ export function albumFolder(ctx: AppContext, album: AlbumRow): { root: string; d
  * Puts a finished album into the music folder, keeping its file names and disc folders (track
  * order), with covers and cue sheets. Every destination is checked against the music root.
  */
-export function importAlbum(ctx: AppContext, id: number, sourcePath: string): string[] {
+export async function importAlbum(ctx: AppContext, id: number, sourcePath: string): Promise<string[]> {
   const album = getAlbum(ctx, id);
   if (!album) throw new Error('Album not found');
   const { tracks, extras } = findMusicFiles(sourcePath);
@@ -173,7 +173,7 @@ export function importAlbum(ctx: AppContext, id: number, sourcePath: string): st
     const rel = path.relative(base, f).split(path.sep).map(clean).filter(Boolean).join(path.sep);
     const dest = path.join(dir, rel);
     if (!insideRoot(root, dest)) throw new Error('Refusing to write outside the music folder');
-    placeFile(f, dest, mode);
+    await placeFile(f, dest, mode);
     placed.push(dest);
   }
   setAlbum(ctx, id, { status: 'available', path: dir, error: null });

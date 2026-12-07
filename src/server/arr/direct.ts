@@ -133,7 +133,7 @@ export async function startLinkDownload(ctx: AppContext, rawUrl: string, opts: L
       await pipeline(body, fs.createWriteStream(file, { mode: 0o644 }));
       ctx.db.update(downloads).set({ status: 'completed', progress: 1, size: received, outputPath: file, completedAt: Date.now() }).where(eq(downloads.id, row.id)).run();
       // Nothing is seeding a plain download, so it can be moved rather than linked.
-      deliverLink(ctx, row.id, file, 'move');
+      await deliverLink(ctx, row.id, file, 'move');
     } catch (err) {
       ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, row.id)).run();
     }
@@ -153,7 +153,7 @@ function safePathname(raw: string): string {
  * Puts a finished link download where it was asked to go, under the chosen name. Torrents use the
  * import mode (hardlink by default, so they keep seeding). Nothing can land outside that folder.
  */
-export function deliverLink(ctx: AppContext, downloadId: number, source: string, mode: 'hardlink' | 'copy' | 'move') {
+export async function deliverLink(ctx: AppContext, downloadId: number, source: string, mode: 'hardlink' | 'copy' | 'move') {
   const dl = ctx.db.select().from(downloads).where(eq(downloads.id, downloadId)).get();
   if (!dl) return;
   const dest = dl.destination ? (JSON.parse(dl.destination) as { key: string; name: string | null }) : { key: 'downloads', name: null };
@@ -173,8 +173,8 @@ export function deliverLink(ctx: AppContext, downloadId: number, source: string,
     const target = path.join(root, base);
     if (!insideRoot(root, target)) throw new Error('Refusing to write outside the destination folder');
     if (fs.existsSync(target)) throw new Error(`${base} already exists in ${root}`);
-    if (isFile) placeFile(source, target, mode);
-    else placeTree(root, source, target, mode);
+    if (isFile) await placeFile(source, target, mode);
+    else await placeTree(root, source, target, mode);
     ctx.db.update(downloads).set({ status: 'imported', importedAt: Date.now(), outputPath: target, error: null }).where(eq(downloads.id, dl.id)).run();
   } catch (err) {
     ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, dl.id)).run();
@@ -182,14 +182,14 @@ export function deliverLink(ctx: AppContext, downloadId: number, source: string,
 }
 
 /** Places every file in a folder under target, keeping the layout. Links inside the download are skipped. */
-function placeTree(root: string, from: string, target: string, mode: 'hardlink' | 'copy' | 'move') {
+async function placeTree(root: string, from: string, target: string, mode: 'hardlink' | 'copy' | 'move') {
   for (const e of fs.readdirSync(from, { withFileTypes: true })) {
     if (e.isSymbolicLink()) continue;
     const src = path.join(from, e.name);
     const dst = path.join(target, e.name);
     if (!insideRoot(root, dst)) throw new Error('Refusing to write outside the destination folder');
-    if (e.isDirectory()) placeTree(root, src, dst, mode);
-    else placeFile(src, dst, mode);
+    if (e.isDirectory()) await placeTree(root, src, dst, mode);
+    else await placeFile(src, dst, mode);
   }
   if (mode === 'move') fs.rmSync(from, { recursive: true, force: true });
 }

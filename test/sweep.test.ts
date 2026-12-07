@@ -211,6 +211,33 @@ describe("downloads folder sweep", () => {
     expect(tvFiles()).toHaveLength(1);
   });
 
+  it("lets other work run while it copies a backlog, and never runs twice at once", async () => {
+    // Copying between two shares is the slow case: it must not hold up the server.
+    await owner.req("PUT", "/api/settings/media", { importMode: "copy" });
+    for (const ep of ["01", "02", "03"])
+      put(`tv/Bluey.S01E${ep}.1080p.WEB-DL-GRP/Bluey.S01E${ep}.1080p.WEB-DL-GRP.mkv`);
+
+    const order: string[] = [];
+    const first = sweepDownloads(t.app.ctx);
+    // Nothing was copied before the call returned: the copies happen in the background.
+    expect(tvFiles()).toHaveLength(0);
+    // A second sweep (Import now while the scheduled one runs) waits for the same run.
+    expect(sweepDownloads(t.app.ctx, { now: true })).toBe(first);
+    const sweep = first.then(() => order.push("sweep"));
+    await new Promise<void>((r) => setImmediate(r));
+    order.push("other work");
+    const res = await owner.req("GET", "/api/settings/media");
+    expect(res.statusCode).toBe(200);
+    order.push("request answered");
+    await sweep;
+    expect(order).toEqual(["other work", "request answered", "sweep"]);
+    expect(await first).toMatchObject({ imported: 3 });
+    // Copied whole (no half-written ".partial" files left), and the downloads keep their copy.
+    expect(tvFiles()).toHaveLength(3);
+    expect(tvFiles().some((f) => f.endsWith(".partial"))).toBe(false);
+    expect(fs.readdirSync(path.join(dl, "tv"))).toHaveLength(3);
+  });
+
   it("never sweeps a downloads folder that holds a library folder", async () => {
     await owner.req("PUT", "/api/settings/media", { downloadsPath: media });
     fs.mkdirSync(path.join(media, "tv"), { recursive: true });

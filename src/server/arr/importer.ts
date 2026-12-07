@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { requestAvailable } from '../notify/events.js';
 import { notify } from '../notify/service.js';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { AppContext } from '../context.js';
 import { discard } from '../files/recycle.js';
@@ -107,29 +108,48 @@ export function findArchives(p: string): string[] {
   return out;
 }
 
-/** Places a file at dest using the configured import mode. Hardlinks fall back to copying across disks. */
-export function placeFile(src: string, dest: string, mode: 'hardlink' | 'copy' | 'move') {
+/**
+ * Places a file at dest using the configured import mode. Hardlinks fall back to copying across disks.
+ *
+ * Async on purpose: a copy between two network shares (downloads on one, library on another) can take
+ * minutes per episode, and a synchronous copy holds up every request until it finishes. Copies go to
+ * "<dest>.partial" first and are renamed into place, so a media server never picks up half a file.
+ */
+export async function placeFile(src: string, dest: string, mode: 'hardlink' | 'copy' | 'move') {
   if (path.resolve(src) === path.resolve(dest)) return; // already in place; removing dest would lose it
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  if (fs.existsSync(dest)) fs.rmSync(dest);
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  await fsp.rm(dest, { force: true });
   if (mode === 'move') {
     try {
-      fs.renameSync(src, dest);
+      await fsp.rename(src, dest);
+      return;
     } catch {
-      fs.copyFileSync(src, dest);
-      fs.rmSync(src);
+      // different filesystem: copy, then remove the original
     }
+    await copyInto(src, dest);
+    await fsp.rm(src);
     return;
   }
   if (mode === 'hardlink') {
     try {
-      fs.linkSync(src, dest);
+      await fsp.link(src, dest);
       return;
     } catch {
       // different filesystem: copy instead
     }
   }
-  fs.copyFileSync(src, dest);
+  await copyInto(src, dest);
+}
+
+async function copyInto(src: string, dest: string) {
+  const partial = `${dest}.partial`;
+  try {
+    await fsp.copyFile(src, partial);
+    await fsp.rename(partial, dest);
+  } catch (err) {
+    await fsp.rm(partial, { force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 /** Refuses any destination outside the media root, whatever the naming template produced. */
@@ -155,13 +175,13 @@ export function reviewDir(ctx: AppContext): string | null {
  * Puts a downloaded file that matched no known episode in the review folder, under a folder named
  * after the show so manual import can guess it. Returns where it went, or null when there's nowhere to put it.
  */
-function holdForReview(ctx: AppContext, show: { title: string; year: number | null }, file: string, mode: 'hardlink' | 'copy' | 'move'): string | null {
+async function holdForReview(ctx: AppContext, show: { title: string; year: number | null }, file: string, mode: 'hardlink' | 'copy' | 'move'): Promise<string | null> {
   const dir = reviewDir(ctx);
   if (!dir) return null;
   const name = `${show.title}${show.year ? ` (${show.year})` : ''}`.replace(/[\\/:*?"<>|]/g, '').trim() || 'Unknown show';
   const dest = path.join(dir, name, path.basename(file));
   if (!inside(dir, dest)) return null;
-  placeFile(file, dest, mode);
+  await placeFile(file, dest, mode);
   return dest;
 }
 
@@ -175,7 +195,7 @@ export interface ImportOptions {
   holdUnmatched?: boolean;
 }
 
-export function importDownload(ctx: AppContext, downloadId: number, sourcePath: string, opts: ImportOptions = {}): ImportResult {
+export async function importDownload(ctx: AppContext, downloadId: number, sourcePath: string, opts: ImportOptions = {}): Promise<ImportResult> {
   const mode = opts.mode;
   const dl = ctx.db.select().from(downloads).where(eq(downloads.id, downloadId)).get();
   if (!dl?.monitoredId) throw new Error('This download is not linked to a movie or show');
@@ -227,7 +247,7 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
     if (!replace && row.filePath && row.fileQuality && qualityRank(row.fileQuality) >= qualityRank(quality) && !betterFormat(row.fileQuality, row.fileFormatScore, quality)) {
       result.skipped.push(`${path.basename(file)}: existing file is as good or better`);
     } else {
-      placeFile(file, dest, mode ?? mediaSettings.importMode);
+      await placeFile(file, dest, mode ?? mediaSettings.importMode);
       if (row.filePath && row.filePath !== dest && inside(root, row.filePath) && fs.existsSync(row.filePath)) discard(ctx, root, row.filePath, { kind: row.kind, tmdbId: row.tmdbId, title: row.title, reason: 'Replaced by a better copy' });
       ctx.db.update(monitored).set({ path: folder, filePath: dest, fileQuality: quality, fileRelease: dl.title, fileFormatScore: releaseScore, fileInfo: null }).where(eq(monitored.id, row.id)).run();
       result.imported.push(dest);
@@ -239,8 +259,8 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
     // Shows TMDB numbers 1, 2, 3… but the library files by year (Looney Tunes): see seasons.ts.
     const numbering = seasonNumbering(ctx, { ...row, path: seriesFolder });
     // A file that matches no episode Cinemask knows of (not synced yet, or misnamed) waits for review instead.
-    const unmatched = (file: string, why: string) => {
-      const held = opts.holdUnmatched ? holdForReview(ctx, row, file, mode ?? mediaSettings.importMode) : null;
+    const unmatched = async (file: string, why: string) => {
+      const held = opts.holdUnmatched ? await holdForReview(ctx, row, file, mode ?? mediaSettings.importMode) : null;
       if (held) {
         result.held.push(held);
         heldWhy.push(`${path.basename(file)}: ${why}`);
@@ -270,14 +290,14 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
         }
       }
       if (season === null || !eps.length) {
-        unmatched(file, 'could not tell which episode it is');
+        await unmatched(file, 'could not tell which episode it is');
         continue;
       }
       const epRows = eps
         .map((n) => ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.season, season), eq(monitoredEpisodes.episode, n))).get())
         .filter((e): e is NonNullable<typeof e> => Boolean(e));
       if (!epRows.length) {
-        unmatched(file, `S${season}E${eps.join('E')} is not a known episode`);
+        await unmatched(file, `S${season}E${eps.join('E')} is not a known episode`);
         continue;
       }
       const quality = parsed.quality !== 'Unknown' ? parsed.quality : (dl.quality ?? 'Unknown');
@@ -293,7 +313,7 @@ export function importDownload(ctx: AppContext, downloadId: number, sourcePath: 
       const name = naming.renameFiles ? renderName(naming.episodeFile, values) : path.parse(file).name;
       const dest = path.join(dir, `${name}${path.extname(file).toLowerCase()}`);
       if (!inside(root, dest)) throw new Error('Refusing to write outside the TV folder');
-      placeFile(file, dest, mode ?? mediaSettings.importMode);
+      await placeFile(file, dest, mode ?? mediaSettings.importMode);
       for (const e of epRows) {
         if (e.filePath && e.filePath !== dest && inside(root, e.filePath) && fs.existsSync(e.filePath)) discard(ctx, root, e.filePath, { kind: row.kind, tmdbId: row.tmdbId, title: `${row.title} S${String(e.season).padStart(2, '0')}E${String(e.episode).padStart(2, '0')}`, reason: 'Replaced by a better copy' });
         ctx.db.update(monitoredEpisodes).set({ filePath: dest, fileQuality: quality, fileRelease: dl.title, fileFormatScore: releaseScore, fileInfo: null }).where(eq(monitoredEpisodes.id, e.id)).run();
