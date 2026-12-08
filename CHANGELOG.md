@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.48.2] - 2026-12-08
+
+### Security
+- **Fixed a sign-in bypass on the API.** The access check decided whether a request was an API call from its raw address, but the router decodes percent-encoded characters first, so an address such as `/%61pi/users` reached the `/api/users` handler without any sign-in, role or CSRF check. Anyone who could reach Cinemask could read and change data that way. The check now goes by the route that actually matched, and a test calls every route through encoded addresses at each level. Update right away if Cinemask is reachable from outside your home network.
+
 ## [0.48.1] - 2026-12-07
 
 ### Fixed

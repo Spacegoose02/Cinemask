@@ -39,6 +39,11 @@ export function apiKeyAllowed(url: string, config: { access?: Access; apiKey?: b
   return config.access !== 'admin' && config.access !== 'owner';
 }
 
+/** Whether a request is for the API: its matched route (or, for a 404, its raw URL) is under /api. */
+export function isApiRequest(rawUrl: string, routeUrl: string | undefined): boolean {
+  return routeUrl !== undefined ? routeUrl.startsWith('/api') : rawUrl.startsWith('/api');
+}
+
 export function registerGuard(app: FastifyInstance): void {
   app.decorateRequest('user', null);
   app.decorateRequest('session', null);
@@ -55,7 +60,9 @@ export function registerGuard(app: FastifyInstance): void {
   });
 
   app.addHook('onRequest', async (req) => {
-    if (!req.url.startsWith('/api')) return;
+    // Decide by the route that matched, never by the raw URL: the router percent-decodes paths, so
+    // "/%61pi/users" reaches the /api/users handler while its raw URL doesn't start with /api.
+    if (!isApiRequest(req.url, req.routeOptions.url)) return;
     const access = req.routeOptions.config?.access;
     // Unknown /api URLs fall through to the 404 handler, which has no access config.
     if (!access && req.routeOptions.url !== undefined) throw new HttpError(500, 'Route misconfigured');
