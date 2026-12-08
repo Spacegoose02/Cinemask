@@ -1,55 +1,47 @@
-import { ApiDocsPage } from './pages/ApiDocs';
-import { BooksPage } from './pages/Books';
-import { MusicPage } from './pages/Music';
-import { YoutubePage } from './pages/Youtube';
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { api, hasRole, type AuthStatus, type Role } from './lib/api';
 import { useAuth } from './lib/auth';
 import { useOnline } from './lib/pwa';
-import { FamilyPanel } from './components/FamilyPanel';
-import { FilesPanel } from './components/FilesPanel';
-import { MediaActions } from './components/MediaActions';
-import { CalendarPage } from './pages/Calendar';
-import { CollectionDetailPage, CollectionsPage } from './pages/Collections';
-import { DiscoverPage } from './pages/Discover';
-import { ListDetailPage, ListsPage } from './pages/Lists';
-import { AccountPage } from './pages/Account';
-import { DownloadsPage } from './pages/Downloads';
-import { GamesPage } from './pages/Games';
-import { MovieNightsPage } from './pages/MovieNights';
-import { WrappedPage } from './pages/Wrapped';
-import { RequestsPage } from './pages/Requests';
 import { HomePage } from './pages/Home';
-import { LibraryPage } from './pages/Library';
-import { LibraryItemPage } from './pages/LibraryItem';
 import { LoginPage } from './pages/Login';
-import { MediaDetailPage, type MediaDetail } from './pages/MediaDetail';
-import { PersonPage } from './pages/Person';
-import { MissingPage } from './pages/Missing';
-import { NoticesPage } from './pages/Notices';
-import { LibraryImportPage } from './pages/LibraryImport';
-import { MonitoredPage } from './pages/Monitored';
-import { SearchPage } from './pages/Search';
-import { IssuesPage } from './pages/Issues';
-import { StoragePage } from './pages/Storage';
-import { FileDetails } from './components/FileDetails';
-import { SettingsPage } from './pages/Settings';
 import { SetupPage } from './pages/Setup';
 import { InvitePage } from './pages/Invite';
-import { NowPlayingPage } from './pages/NowPlaying';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { lazyPage } from './lib/lazy';
 
-const panels = (m: MediaDetail) => (
-  <>
-    <FamilyPanel m={m} />
-    {/* A show's files are in its Seasons section instead (see `seasons`). */}
-    {m.kind === 'movie' && <FilesPanel m={m} />}
-    <FileDetails m={m} />
-  </>
-);
-const seasons = (m: MediaDetail, standard: ReactNode) => <FilesPanel m={m} standard={standard} />;
+const ApiDocsPage = lazyPage(() => import('./pages/ApiDocs'), 'ApiDocsPage');
+const BooksPage = lazyPage(() => import('./pages/Books'), 'BooksPage');
+const MusicPage = lazyPage(() => import('./pages/Music'), 'MusicPage');
+const YoutubePage = lazyPage(() => import('./pages/Youtube'), 'YoutubePage');
+const CalendarPage = lazyPage(() => import('./pages/Calendar'), 'CalendarPage');
+const CollectionDetailPage = lazyPage(() => import('./pages/Collections'), 'CollectionDetailPage');
+const CollectionsPage = lazyPage(() => import('./pages/Collections'), 'CollectionsPage');
+const DiscoverPage = lazyPage(() => import('./pages/Discover'), 'DiscoverPage');
+const ListDetailPage = lazyPage(() => import('./pages/Lists'), 'ListDetailPage');
+const ListsPage = lazyPage(() => import('./pages/Lists'), 'ListsPage');
+const AccountPage = lazyPage(() => import('./pages/Account'), 'AccountPage');
+const DownloadsPage = lazyPage(() => import('./pages/Downloads'), 'DownloadsPage');
+const GamesPage = lazyPage(() => import('./pages/Games'), 'GamesPage');
+const MovieNightsPage = lazyPage(() => import('./pages/MovieNights'), 'MovieNightsPage');
+const WrappedPage = lazyPage(() => import('./pages/Wrapped'), 'WrappedPage');
+const RequestsPage = lazyPage(() => import('./pages/Requests'), 'RequestsPage');
+const LibraryPage = lazyPage(() => import('./pages/Library'), 'LibraryPage');
+const LibraryItemPage = lazyPage(() => import('./pages/LibraryItem'), 'LibraryItemPage');
+const PersonPage = lazyPage(() => import('./pages/Person'), 'PersonPage');
+const MissingPage = lazyPage(() => import('./pages/Missing'), 'MissingPage');
+const NoticesPage = lazyPage(() => import('./pages/Notices'), 'NoticesPage');
+const LibraryImportPage = lazyPage(() => import('./pages/LibraryImport'), 'LibraryImportPage');
+const MonitoredPage = lazyPage(() => import('./pages/Monitored'), 'MonitoredPage');
+const SearchPage = lazyPage(() => import('./pages/Search'), 'SearchPage');
+const IssuesPage = lazyPage(() => import('./pages/Issues'), 'IssuesPage');
+const StoragePage = lazyPage(() => import('./pages/Storage'), 'StoragePage');
+const SettingsPage = lazyPage(() => import('./pages/Settings'), 'SettingsPage');
+const NowPlayingPage = lazyPage(() => import('./pages/NowPlaying'), 'NowPlayingPage');
+const MoviePage = lazyPage(() => import('./pages/TitlePages'), 'MoviePage');
+const ShowPage = lazyPage(() => import('./pages/TitlePages'), 'ShowPage');
 
 /** Where to go after signing in: the page they first asked for, if it's one of ours. */
 function afterSignIn(state: unknown): string {
@@ -86,98 +78,102 @@ export function App() {
   }
   return (
     <Layout>
-      <Routes>
-        <Route path="/login" element={<Navigate to={afterSignIn(location.state)} replace />} />
-        <Route path="/invite/:code" element={<Navigate to="/" replace />} />
-        <Route path="/" element={<HomePage />} />
-        <Route path="/library" element={<LibraryPage />} />
-        <Route path="/library/item/:id" element={<LibraryItemPage />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/movie/:tmdbId" element={<MediaDetailPage kind="movie" actions={(m) => <MediaActions m={m} />} panels={panels} />} />
-        <Route path="/tv/:tmdbId" element={<MediaDetailPage kind="show" actions={(m) => <MediaActions m={m} />} panels={panels} seasons={seasons} />} />
-        <Route path="/person/:id" element={<PersonPage />} />
-        <Route path="/books" element={<BooksPage />} />
-        <Route path="/music" element={<MusicPage />} />
-        <Route path="/developer" element={<ApiDocsPage />} />
-        <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/discover" element={<DiscoverPage />} />
-        <Route path="/lists" element={<ListsPage />} />
-        <Route path="/lists/:id" element={<ListDetailPage />} />
-        <Route path="/collections" element={<CollectionsPage />} />
-        <Route path="/collections/:id" element={<CollectionDetailPage />} />
-        <Route path="/requests" element={<RequestsPage />} />
-        <Route path="/issues" element={<IssuesPage />} />
-        <Route path="/storage" element={<StoragePage />} />
-        <Route path="/movie-nights" element={<MovieNightsPage />} />
-        <Route path="/games" element={<GamesPage />} />
-        <Route path="/wrapped" element={<WrappedPage />} />
-        <Route
-          path="/monitored"
-          element={
-            <RequireRole role="manager">
-              <MonitoredPage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/library-import"
-          element={
-            <RequireRole role="manager">
-              <LibraryImportPage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/notifications"
-          element={
-            <RequireRole role="manager">
-              <NoticesPage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/missing"
-          element={
-            <RequireRole role="manager">
-              <MissingPage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/youtube"
-          element={
-            <RequireRole role="manager">
-              <YoutubePage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/now-playing"
-          element={
-            <RequireRole role="manager">
-              <NowPlayingPage />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/downloads"
-          element={
-            <RequireRole role="manager">
-              <DownloadsPage />
-            </RequireRole>
-          }
-        />
-        <Route path="/account" element={<AccountPage />} />
-        <Route
-          path="/settings/*"
-          element={
-            <RequireRole role="admin">
-              <SettingsPage />
-            </RequireRole>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <ErrorBoundary resetKey={location.pathname}>
+        <Suspense fallback={<div className="p-8 text-muted">Loading…</div>}>
+          <Routes>
+            <Route path="/login" element={<Navigate to={afterSignIn(location.state)} replace />} />
+            <Route path="/invite/:code" element={<Navigate to="/" replace />} />
+            <Route path="/" element={<HomePage />} />
+            <Route path="/library" element={<LibraryPage />} />
+            <Route path="/library/item/:id" element={<LibraryItemPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/movie/:tmdbId" element={<MoviePage />} />
+            <Route path="/tv/:tmdbId" element={<ShowPage />} />
+            <Route path="/person/:id" element={<PersonPage />} />
+            <Route path="/books" element={<BooksPage />} />
+            <Route path="/music" element={<MusicPage />} />
+            <Route path="/developer" element={<ApiDocsPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/lists" element={<ListsPage />} />
+            <Route path="/lists/:id" element={<ListDetailPage />} />
+            <Route path="/collections" element={<CollectionsPage />} />
+            <Route path="/collections/:id" element={<CollectionDetailPage />} />
+            <Route path="/requests" element={<RequestsPage />} />
+            <Route path="/issues" element={<IssuesPage />} />
+            <Route path="/storage" element={<StoragePage />} />
+            <Route path="/movie-nights" element={<MovieNightsPage />} />
+            <Route path="/games" element={<GamesPage />} />
+            <Route path="/wrapped" element={<WrappedPage />} />
+            <Route
+              path="/monitored"
+              element={
+                <RequireRole role="manager">
+                  <MonitoredPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/library-import"
+              element={
+                <RequireRole role="manager">
+                  <LibraryImportPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/notifications"
+              element={
+                <RequireRole role="manager">
+                  <NoticesPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/missing"
+              element={
+                <RequireRole role="manager">
+                  <MissingPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/youtube"
+              element={
+                <RequireRole role="manager">
+                  <YoutubePage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/now-playing"
+              element={
+                <RequireRole role="manager">
+                  <NowPlayingPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/downloads"
+              element={
+                <RequireRole role="manager">
+                  <DownloadsPage />
+                </RequireRole>
+              }
+            />
+            <Route path="/account" element={<AccountPage />} />
+            <Route
+              path="/settings/*"
+              element={
+                <RequireRole role="admin">
+                  <SettingsPage />
+                </RequireRole>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </Layout>
   );
 }
