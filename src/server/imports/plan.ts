@@ -71,6 +71,9 @@ function matchUser(ctx: AppContext, u: OverseerrUserFull) {
   return conds.length ? (ctx.db.select().from(users).where(or(...conds)).get() ?? null) : null;
 }
 
+/** An account with no way to sign in yet: an Overseerr import may give it one (its Plex account). */
+export const canTakePlexLink = (u: typeof users.$inferSelect) => !u.plexId && !u.passwordHash && !u.oidcSubject && !u.isOwner && u.role === 'user';
+
 const usernameFor = (u: OverseerrUserFull) =>
   (u.plexUsername || u.username || u.email?.split('@')[0] || `overseerr-${u.id}`)
     .toLowerCase()
@@ -164,8 +167,10 @@ export async function importOverseerrUsers(ctx: AppContext): Promise<{ created: 
     const found = matchUser(ctx, u);
     if (found) {
       existing++;
-      // Link the Plex account when nobody has it yet, so Plex sign-in finds them.
-      if (u.plexId && !found.plexId && !ctx.db.select().from(users).where(eq(users.plexId, String(u.plexId))).get()) ctx.db.update(users).set({ plexId: String(u.plexId) }).where(and(eq(users.id, found.id), isNull(users.plexId))).run();
+      // Link the Plex account when nobody has it yet, so Plex sign-in finds them. The match may be by
+      // email or username, which Overseerr users can set to anything, so only accounts nobody can sign
+      // in to yet are linked: never one with a password or SSO, and never a manager or admin.
+      if (u.plexId && canTakePlexLink(found) && !ctx.db.select().from(users).where(eq(users.plexId, String(u.plexId))).get()) ctx.db.update(users).set({ plexId: String(u.plexId) }).where(and(eq(users.id, found.id), isNull(users.plexId))).run();
       continue;
     }
     let name = usernameFor(u);

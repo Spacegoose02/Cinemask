@@ -1,4 +1,5 @@
-import { Field, SecretInput, Toggle } from '../../components/ui';
+import { Alert, Field, SecretInput, Toggle } from '../../components/ui';
+import { useAuth } from '../../lib/auth';
 import { useSettingsSection } from '../../lib/settings';
 import { SaveBar } from './SaveBar';
 
@@ -7,11 +8,13 @@ const list = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
 
 export function SignInSettings() {
   const s = useSettingsSection('auth');
+  const { me } = useAuth();
   if (s.loading) return null;
   const o = s.values.oidc;
   const p = s.values.plex;
   return (
     <div className="max-w-2xl space-y-6">
+      {me && !me.isOwner && <Alert kind="info">Only the owner can change sign-in settings.</Alert>}
       <section className="card space-y-4">
         <h2 className="font-semibold">General</h2>
         <Toggle
