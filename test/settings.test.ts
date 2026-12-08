@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Client, makeApp, setupOwner } from './helpers.js';
+import { Client, createUser, makeApp, setupOwner } from './helpers.js';
 
 let t: Awaited<ReturnType<typeof makeApp>>;
 let owner: Client;
@@ -48,5 +48,24 @@ describe('settings hardening', () => {
     t.app.ctx.settings.update('auth', JSON.parse('{"__proto__": {"localLoginEnabled": false}, "constructor": {"x": 1}}'));
     expect(t.app.ctx.settings.get('auth').localLoginEnabled).toBe(true);
     expect(({} as Record<string, unknown>).localLoginEnabled).toBeUndefined();
+  });
+});
+
+describe('owner-only sections', () => {
+  it('lets only the owner change backup and sign-in settings', async () => {
+    const u = await createUser(owner, 'second-admin', 'admin');
+    const admin = new Client(t.app);
+    await admin.login('second-admin', u.password);
+    // Pointing remote backups at somewhere they can read would hand them the database and instance key.
+    const backup = await admin.req('PUT', '/api/settings/backup', { passphrase: null, remote: { type: 'path', path: '/tmp/somewhere' } });
+    expect(backup.statusCode).toBe(403);
+    expect(t.app.ctx.settings.get('backup').remote.type).toBe('none');
+    // SSO group mappings decide who becomes an admin, which only the owner may do.
+    expect((await admin.req('PUT', '/api/settings/auth', { oidc: { adminGroups: ['anyone'] } })).statusCode).toBe(403);
+    expect(t.app.ctx.settings.get('auth').oidc.adminGroups).toEqual([]);
+    // They can still read them (secrets stay hidden) and change other sections.
+    expect((await admin.req('GET', '/api/settings/backup')).statusCode).toBe(200);
+    expect((await admin.req('PUT', '/api/settings/general', {})).statusCode).toBe(200);
+    expect((await owner.req('PUT', '/api/settings/backup', { retention: 3 })).statusCode).toBe(200);
   });
 });

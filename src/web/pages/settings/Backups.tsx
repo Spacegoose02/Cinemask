@@ -68,6 +68,7 @@ export function BackupSettings() {
   return (
     <div className="max-w-3xl space-y-6">
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      {me && !me.isOwner && <Alert kind="info">Only the owner can change backup settings, or download and restore backups.</Alert>}
       <section className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm">
