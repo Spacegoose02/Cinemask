@@ -36,7 +36,7 @@ import { compatRoutes } from './compat/routes.js';
 import { assistantRoutes } from './assistant/routes.js';
 import { arrRoutes } from './arr/routes.js';
 import { auditRoutes } from './audit/routes.js';
-import { registerGuard } from './auth/guard.js';
+import { isApiRequest, registerGuard } from './auth/guard.js';
 import { oidcRoutes } from './auth/oidc.js';
 import { plexAuthRoutes } from './auth/plex.js';
 import { authRoutes } from './auth/routes.js';
@@ -147,7 +147,7 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   // 20 titles in tabs must fit comfortably. Only the API counts; the app's own files (scripts, icons,
   // the service worker) and posters (cached, signed-in only) don't count: a poster grid alone is
   // dozens of calls, and limiting the app's files shows a "can't reach Cinemask" screen.
-  await app.register(rateLimit, { global: true, max: 3000, timeWindow: '1 minute', allowList: (req) => !req.url.startsWith('/api') || req.url.startsWith('/api/images?') });
+  await app.register(rateLimit, { global: true, max: 3000, timeWindow: '1 minute', allowList: (req) => !isApiRequest(req.url, req.routeOptions.url) || req.routeOptions.url === '/api/images' });
   registerGuard(app);
   registerLive(app);
 

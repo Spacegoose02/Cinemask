@@ -32,6 +32,22 @@ describe('deny by default', () => {
     }
   });
 
+  it('guards percent-encoded paths that the router decodes to an API route', async () => {
+    const anon = new Client(t.app);
+    const user = as.user;
+    for (const r of t.app.apiRoutes.filter((r) => r.access !== 'public')) {
+      // "/%61pi/..." and "/api/%75..." decode to the same route; the guard must still apply.
+      const encoded = ['/%61pi' + fill(r.url).slice(4), fill(r.url).replace(/^\/api\/(.)/, (_m, c: string) => `/api/%${c.charCodeAt(0).toString(16)}`)];
+      for (const url of encoded) {
+        const res = await anon.req(r.method as 'GET', url, r.method === 'GET' ? undefined : {});
+        expect([401, 404], `anon ${r.method} ${url}`).toContain(res.statusCode);
+        if (r.access === 'user') continue;
+        const low = await user.req(r.method as 'GET', url, r.method === 'GET' ? undefined : {});
+        expect([403, 404], `user ${r.method} ${url}`).toContain(low.statusCode);
+      }
+    }
+  });
+
   it('rejects callers below the required level on every route', async () => {
     const levels = [
       ['user', as.user],
