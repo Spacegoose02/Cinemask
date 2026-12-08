@@ -201,7 +201,19 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   await app.register(assistantRoutes);
 
   if (config.webDir && fs.existsSync(config.webDir)) {
-    await app.register(fastifyStatic, { root: path.resolve(config.webDir), wildcard: false });
+    const webRoot = path.resolve(config.webDir);
+    const assetsDir = path.join(webRoot, 'assets') + path.sep;
+    await app.register(fastifyStatic, {
+      root: webRoot,
+      wildcard: false,
+      // The build writes .br/.gz copies (scripts/compress-web.mjs); send those to browsers that take them.
+      preCompressed: true,
+      setHeaders: (reply, file) => {
+        // Built scripts and styles have a content hash in their name, so they never change: let the browser keep them.
+        // Everything else (the page, the service worker, icons) is checked again on each load.
+        reply.header('cache-control', file.startsWith(assetsDir) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
   }
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api') || !config.webDir || req.method !== 'GET') {

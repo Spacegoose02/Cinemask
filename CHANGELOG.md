@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+- **Cinemask opens faster.** Pages now load when they're first opened, not all at once, so the first visit downloads about 40% less (the main script went from 860 kB to 500 kB). App files are sent compressed (Brotli or gzip), and the browser keeps them until the next update instead of checking again on every visit.
+
+### Fixed
+- **A page that crashes no longer leaves a blank screen.** It shows a Reload button, and opening another page from the menu still works.
+
 ## [0.48.2] - 2026-12-08
 
 ### Security
