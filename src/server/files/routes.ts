@@ -12,6 +12,7 @@ import { assertRoot } from '../arr/roots.js';
 import { MEDIA_KINDS } from '../db/schema.js';
 import { autoTrailer } from '../trailers/service.js';
 import { deleteDuplicate, findDuplicates } from './duplicates.js';
+import { findFolderSplits, mergeFolderSplit } from './splits.js';
 import { browse, importCandidates, setFolder, titlesWithoutFolder } from './folders.js';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -47,6 +48,19 @@ export async function fileRoutes(app: FastifyInstance) {
     const result = safely(() => deleteDuplicate(ctx, row.id, body.path));
     audit(ctx.db, req, 'files.duplicate_deleted', { target: row.title, details: { path: body.path, freed: result.freed } });
     void refreshMediaServers(ctx);
+    return result;
+  });
+
+  // Titles spread over two folders ("CIA (2025)" and "CIA (2026)") or seasons over two ("Season 01" and "Season 1"). Read only.
+  app.get('/api/duplicates/folders', { config: { access: 'manager' } }, async () => findFolderSplits(ctx));
+
+  // Moves a split title's files into the folder it keeps. Nothing is deleted; clashing names are left in place.
+  app.post('/api/duplicates/folders/merge', { config: { access: 'manager' } }, async (req) => {
+    const body = parse(z.object({ monitoredId: z.number().int().positive() }), req.body);
+    const row = getRow(body.monitoredId);
+    const result = safely(() => mergeFolderSplit(ctx, row));
+    audit(ctx.db, req, 'files.folders_merged', { target: row.title, details: { folder: result.folder, moved: result.moved, conflicts: result.conflicts.length, removed: result.removed } });
+    if (result.moved || result.removed.length) void refreshMediaServers(ctx);
     return result;
   });
 

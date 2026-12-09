@@ -12,7 +12,7 @@ import { parseRelease, VIDEO_EXTENSIONS } from './parser.js';
 import { insideRoot } from '../lib/paths.js';
 import { qualityRank } from './quality.js';
 import { listRoots, rootOf } from './roots.js';
-import { followMovedFolder } from '../files/service.js';
+import { followMovedFolder, seasonDir, titleFolders } from '../files/service.js';
 import { listFormats, scoreRelease } from './formats.js';
 import { getProfile } from './profiles.js';
 import { afterImport } from '../files/after-import.js';
@@ -20,6 +20,14 @@ import { issueFixed } from '../issues/service.js';
 import { isYearSeason, seasonNumbering } from './seasons.js';
 
 const SAMPLE_MAX = 80 * 1024 * 1024;
+
+/**
+ * The title's folder already in its root when Cinemask hasn't recorded one: "CIA (2025)" from the
+ * library when TMDB now dates the show 2026, so new episodes join it instead of starting "CIA (2026)".
+ */
+function existingFolder(ctx: AppContext, row: typeof monitored.$inferSelect, root: string): string | null {
+  return titleFolders(ctx, row).find((f) => insideRoot(root, f.folder))?.folder ?? null;
+}
 
 /** Converts a path reported by a download client (its own container) to the path inside this one. */
 export function mapRemotePath(ctx: AppContext, remote: string): string {
@@ -240,7 +248,7 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
     const root = rootOf(ctx, row).path;
     const file = files.sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0]!;
     const quality = dl.quality ?? parseRelease(path.basename(file)).quality;
-    const folder = row.path ?? path.join(root, renderName(naming.movieFolder, { movieTitle: row.title, year: row.year, tmdbId: row.tmdbId }));
+    const folder = row.path ?? existingFolder(ctx, row, root) ?? path.join(root, renderName(naming.movieFolder, { movieTitle: row.title, year: row.year, tmdbId: row.tmdbId }));
     const name = naming.renameFiles ? renderName(naming.movieFile, { movieTitle: row.title, year: row.year, quality, tmdbId: row.tmdbId }) : path.parse(file).name;
     const dest = path.join(folder, `${name}${path.extname(file).toLowerCase()}`);
     if (!inside(root, dest)) throw new Error('Refusing to write outside the movies folder');
@@ -254,7 +262,7 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
     }
   } else {
     const root = rootOf(ctx, row).path;
-    const seriesFolder = row.path ?? path.join(root, renderName(naming.seriesFolder, { seriesTitle: row.title, year: row.year, tmdbId: row.tmdbId }));
+    const seriesFolder = row.path ?? existingFolder(ctx, row, root) ?? path.join(root, renderName(naming.seriesFolder, { seriesTitle: row.title, year: row.year, tmdbId: row.tmdbId }));
     const grabbed = dl.episodes ? (JSON.parse(dl.episodes) as { season: number; episodes: number[] }) : null;
     // Shows TMDB numbers 1, 2, 3… but the library files by year (Looney Tunes): see seasons.ts.
     const numbering = seasonNumbering(ctx, { ...row, path: seriesFolder });
@@ -309,7 +317,8 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
       const onDisk = numbering.byYear && numbering.map ? eps.map((n) => numbering.map!.toDisk(season!, n)) : [];
       const disk = onDisk.length && onDisk.every((d) => d && d.season === onDisk[0]!.season) ? { season: onDisk[0]!.season, episodes: onDisk.map((d) => d!.episode) } : { season, episodes: eps };
       const values = { seriesTitle: row.title, year: row.year, season: disk.season, episodes: disk.episodes, episodeTitle: epRows.length === 1 ? epRows[0]!.title : epRows.map((e) => e.title).join(' + '), quality, tmdbId: row.tmdbId };
-      const dir = path.join(seriesFolder, renderName(naming.seasonFolder, values));
+      // A "Season 1" already there takes "Season 01" files too, so a season stays in one folder.
+      const dir = seasonDir(seriesFolder, renderName(naming.seasonFolder, values), disk.season);
       const name = naming.renameFiles ? renderName(naming.episodeFile, values) : path.parse(file).name;
       const dest = path.join(dir, `${name}${path.extname(file).toLowerCase()}`);
       if (!inside(root, dest)) throw new Error('Refusing to write outside the TV folder');

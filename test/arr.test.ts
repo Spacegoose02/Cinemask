@@ -403,7 +403,7 @@ describe('request → download → import', () => {
     expect(await scanWatchFolder(t.app.ctx)).toBe(2);
 
     expect(fs.existsSync(path.join(media, 'movies', 'Paddington (2014)', 'Paddington (2014) - Bluray-1080p.mkv'))).toBe(true);
-    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 01'))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 1'))).toHaveLength(1);
     // Moved, not copied; the leftover .nfo went with its folder. The unmatched and half-copied files stay.
     expect(fs.readdirSync(watch).sort()).toEqual(['Nothing.Like.This.2099.mkv', 'Still.Copying.2014.mkv']);
     const history = (await owner.req('GET', '/api/downloads?history=true')).json();
@@ -450,7 +450,7 @@ describe('request → download → import', () => {
     expect(r.imported).toEqual([path.join(media, 'movies', 'Paddington (2014)', 'Paddington (2014) - Unknown.mkv')]);
     expect(fs.existsSync(movie)).toBe(false);
     await owner.req('POST', '/api/manual-import', { path: ep, kind: 'show', tmdbId: 82728, season: 1, episodes: [1], mode: 'copy' });
-    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 01'))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 1'))).toHaveLength(1);
     expect(fs.existsSync(ep)).toBe(true);
     const history = (await owner.req('GET', '/api/downloads?history=true')).json();
     expect(history.filter((d: { indexer: string; status: string }) => d.indexer === 'Manual import' && d.status === 'imported')).toHaveLength(2);
@@ -629,7 +629,7 @@ describe('request → download → import', () => {
     qbitTorrents = [{ hash: 'h2', name: 'Bluey', progress: 1, state: 'uploading', size: 5, content_path: folder, save_path: dl, tags: 'mm-1' }];
     await trackDownloads(t.app.ctx);
 
-    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 01'))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 1'))).toHaveLength(1);
     const review = path.join(dl, 'Needs review', 'Bluey (2018)');
     expect(fs.readdirSync(review).sort()).toEqual(['Bluey.S01E99.1080p.WEB-DL.mkv', 'bonus.mkv']);
     const d = (await owner.req('GET', '/api/downloads?history=true')).json().find((x: { title: string }) => x.title === 'Bluey.S01.1080p.WEB-DL.AAC2.0-GRP');
@@ -652,7 +652,7 @@ describe('request → download → import', () => {
     expect((await kid.req('POST', '/api/manual-import', { path: bonus, kind: 'show', tmdbId: 82728, season: 1, episodes: [2] })).statusCode).toBe(403);
     expect((await owner.req('POST', '/api/manual-import', { path: bonus, kind: 'show', tmdbId: 82728, season: 1, episodes: [2] })).statusCode).toBe(200);
     expect(fs.existsSync(bonus)).toBe(false);
-    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 01'))).toHaveLength(2);
+    expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 1'))).toHaveLength(2);
     expect((await owner.req('POST', '/api/manual-import/delete', { path: path.join(review, 'Bluey.S01E99.1080p.WEB-DL.mkv') })).statusCode).toBe(200);
     expect(fs.existsSync(review)).toBe(false);
   });

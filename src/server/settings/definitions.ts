@@ -205,7 +205,7 @@ export const SETTINGS = {
       movieFolder: z.string().max(300).default('{Movie Title} ({Year})'),
       movieFile: z.string().max(300).default('{Movie Title} ({Year}) - {Quality}'),
       seriesFolder: z.string().max(300).default('{Series Title} ({Year})'),
-      seasonFolder: z.string().max(300).default('Season {season:00}'),
+      seasonFolder: z.string().max(300).default('Season {season}'),
       episodeFile: z.string().max(300).default('{Series Title} - S{season:00}E{episode:00} - {Episode Title}'),
     }),
     secrets: [],
