@@ -4,7 +4,20 @@
 
 A self-hosted media manager for families running Plex, Jellyfin or Emby. It does what Sonarr, Radarr, Lidarr and Overseerr do, plus books and audiobooks, in one app with real user accounts, single sign-on and backups.
 
-> **Status:** beta (0.11). Every phase of the [roadmap](docs/ROADMAP.md) is built and covered by automated tests. The integrations with Plex, Jellyfin, Emby, TMDB, Trakt, Watchmask, MusicBrainz, the TRaSH Guides, indexers, download clients, Audiobookshelf and Shelfmark are tested against simulated services; please [report anything](https://github.com/Spacegoose02/cinemask/issues) that behaves differently with the real thing.
+> **Status:** beta. The [changelog](CHANGELOG.md) lists every release. Every phase of the [roadmap](docs/ROADMAP.md) is built and covered by automated tests. The integrations with Plex, Jellyfin, Emby, TMDB, Trakt, Watchmask, MusicBrainz, the TRaSH Guides, indexers, download clients, Audiobookshelf and Shelfmark are tested against simulated services; please [report anything](https://github.com/Spacegoose02/cinemask/issues) that behaves differently with the real thing.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home](docs/screenshots/home.webp) | ![A title page](docs/screenshots/movie.webp) |
+| **Home**: what's new, trending and airing, with rows you choose | **Title pages**: request, rate, plan a movie night, manage files |
+| ![Calendar](docs/screenshots/calendar.webp) | ![Movie nights](docs/screenshots/movie-nights.webp) |
+| **Calendar** of upcoming episodes and releases | **Movie nights** with a shortlist, votes and RSVPs |
+| ![Requests](docs/screenshots/requests.webp) | ![Notifications](docs/screenshots/notifications.webp) |
+| **Requests** to approve, with a quality per request | **Notifications**: what stands between you and a full season, with a fix for each |
+
+The **[user guide](docs/guide/README.md)** walks through every page with more screenshots.
 
 ## Features
 
@@ -64,7 +77,7 @@ services:
 
 Open `http://<server>:7979` and create the owner account. On Unraid, add the template `https://raw.githubusercontent.com/Spacegoose02/cinemask/main/unraid/cinemask.xml`.
 
-**Guides:** [Install and first run](docs/install.md) · [Reverse proxy](docs/reverse-proxy.md) · [Single sign-on](docs/sso.md) · [Home Assistant](docs/home-assistant.md) · [API](docs/api.md) · [Unraid](docs/unraid.md) · [Changelog](CHANGELOG.md)
+**Guides:** [User guide](docs/guide/README.md) · [Install and first run](docs/install.md) · [Reverse proxy](docs/reverse-proxy.md) · [Single sign-on](docs/sso.md) · [Home Assistant](docs/home-assistant.md) · [API](docs/api.md) · [Unraid](docs/unraid.md) · [Changelog](CHANGELOG.md)
 
 ## Development
 
@@ -80,5 +93,5 @@ See [CLAUDE.md](CLAUDE.md) for architecture and conventions.
 
 ## Releasing
 
-Update [CHANGELOG.md](CHANGELOG.md) and the version in `package.json`, then push a tag like `v0.10.2` (no dot after the `v`), or publish a release with that tag on GitHub. The image takes its version from the tag. The release workflow runs the tests, publishes `ghcr.io/spacegoose02/cinemask` as `0.10.0`, `0.10` and `latest` for amd64 and arm64, and creates the GitHub release from the changelog.
+Update [CHANGELOG.md](CHANGELOG.md) and the version in `package.json`, then push a tag like `v0.48.3` (no dot after the `v`), or publish a release with that tag on GitHub. The image takes its version from the tag. The release workflow runs the tests, publishes `ghcr.io/spacegoose02/cinemask` as `0.48.3`, `0.48` and `latest` for amd64 and arm64, and creates the GitHub release from the changelog.
 

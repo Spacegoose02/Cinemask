@@ -22,6 +22,7 @@ The app is called **Cinemask** (raccoon mascot). The head logo is the app icon (
   - `live/`: live updates over Server-Sent Events (`/api/events`). Successful writes and finished background jobs publish a topic (never data) to tabs whose role can see it; `src/web/lib/live.ts` maps topics to the queries to refetch. Add new query keys there.
   - `jobs/scheduler.ts`: all background jobs (backups, library sync, download tracking, RSS, health).
 - `src/web`: React + Vite + TanStack Query + Tailwind v4. Theme colours are CSS variables in `styles.css`; new themes only redefine them (add the name to `lib/theme.ts` and `THEME_NAMES` in `auth/apikey-routes.ts`). Don't start client routes with `/api`, which the server reserves. Pages are loaded on first open with `lazyPage()` in `App.tsx`; add new ones the same way. The app is installable (`public/sw.js`, `lib/pwa.ts`); the service worker must never cache `/api`. Bump its `VERSION` when changing its caching rules.
+- `docs/guide/`: the user guide. Its screenshots in `docs/screenshots/` come from `scripts/demo/` (a demo server with a made-up catalog, and a Playwright script); retake the affected ones when you change a page they show.
 - `test/`: Vitest. `helpers.ts` has a browser-like `Client` that keeps cookies and sends CSRF headers.
 
 ## Rules that keep the app secure

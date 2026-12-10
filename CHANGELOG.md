@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **A user guide with screenshots** in [docs/guide](docs/guide/README.md): every page for the family, managers and admins, with 26 current screenshots (desktop, phone and two themes). The README has a screenshot gallery.
+- **A demo server for screenshots** (`scripts/demo/`): runs Cinemask with a made-up family, library and catalog, with no API keys and no real artwork, and retakes every screenshot in the guide with one command.
+
+### Changed
+- The README and install guide no longer quote old version numbers (0.10 and 0.11).
+
 ## [0.48.3] - 2026-12-10
 
 ### Changed
