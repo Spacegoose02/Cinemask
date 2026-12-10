@@ -294,6 +294,60 @@ describe('request → download → import', () => {
     vi.unstubAllEnvs();
   });
 
+  it('cleans up what is left of a usenet download once it is imported, and leaves torrents to seed', async () => {
+    const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
+    const res = (await owner.req('GET', `/api/monitored/${m.id}/releases`)).json();
+    await owner.req('POST', `/api/monitored/${m.id}/grab`, { guid: res.releases.find((r: { accepted: boolean }) => r.accepted).guid });
+    t.app.ctx.dbHandle.sqlite.prepare("UPDATE downloads SET protocol = 'usenet'").run();
+    const folder = path.join(dl, 'Kids TV', 'Paddington.2014.1080p.BluRay.x264-SPARKS');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'Paddington.2014.1080p.BluRay.x264-SPARKS.7z'), 'packed');
+    fs.writeFileSync(path.join(folder, 'Paddington.2014.1080p.BluRay.x264-SPARKS.7z.002'), 'packed');
+    fs.writeFileSync(path.join(folder, 'Paddington.2014.1080p.BluRay.x264-SPARKS.par2'), 'par');
+    const unar = path.join(t.dir, 'unar');
+    fs.writeFileSync(unar, '#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\necho video > "$2/paddington.2014.1080p.bluray.x264-sparks.mkv"\n', { mode: 0o755 });
+    vi.stubEnv('UNAR_PATH', unar);
+    qbitTorrents = [{ hash: 'h1', name: 'Paddington', progress: 1, state: 'stalledUP', size: 5, content_path: folder, save_path: dl, tags: 'mm-1' }];
+    await trackDownloads(t.app.ctx);
+    expect((await owner.req('GET', '/api/downloads?history=true')).json()[0]).toMatchObject({ status: 'imported' });
+    expect(fs.existsSync(path.join(media, 'movies', 'Paddington (2014)', 'Paddington (2014) - Bluray-1080p.mkv'))).toBe(true);
+    // The archives and the release folder are gone; the category folder stays.
+    expect(fs.existsSync(folder)).toBe(false);
+    expect(fs.existsSync(path.join(dl, 'Kids TV'))).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
+  it('keeps a usenet download when cleaning up is turned off', async () => {
+    await owner.req('PUT', '/api/settings/media', { cleanUpImported: false });
+    const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
+    const res = (await owner.req('GET', `/api/monitored/${m.id}/releases`)).json();
+    await owner.req('POST', `/api/monitored/${m.id}/grab`, { guid: res.releases.find((r: { accepted: boolean }) => r.accepted).guid });
+    t.app.ctx.dbHandle.sqlite.prepare("UPDATE downloads SET protocol = 'usenet'").run();
+    const folder = path.join(dl, 'Paddington.2014.1080p.BluRay.x264-SPARKS');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'paddington.2014.1080p.bluray.x264-sparks.mkv'), 'video');
+    qbitTorrents = [{ hash: 'h1', name: 'Paddington', progress: 1, state: 'stalledUP', size: 5, content_path: folder, save_path: dl, tags: 'mm-1' }];
+    await trackDownloads(t.app.ctx);
+    expect((await owner.req('GET', '/api/downloads?history=true')).json()[0]).toMatchObject({ status: 'imported' });
+    expect(fs.existsSync(path.join(folder, 'paddington.2014.1080p.bluray.x264-sparks.mkv'))).toBe(true);
+  });
+
+  it('blocklists a full Blu-ray disc copy instead of leaving it as a plain failure', async () => {
+    const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
+    const res = (await owner.req('GET', `/api/monitored/${m.id}/releases`)).json();
+    await owner.req('POST', `/api/monitored/${m.id}/grab`, { guid: res.releases.find((r: { accepted: boolean }) => r.accepted).guid });
+    const folder = path.join(dl, 'Paddington.2014.1080p.BluRay.x264-SPARKS');
+    fs.mkdirSync(path.join(folder, 'BDMV', 'STREAM'), { recursive: true });
+    fs.writeFileSync(path.join(folder, 'BDMV', 'STREAM', '00001.m2ts'), 'stream');
+    qbitTorrents = [{ hash: 'h1', name: 'Paddington', progress: 1, state: 'stalledUP', size: 5, content_path: folder, save_path: dl, tags: 'mm-1' }];
+    await trackDownloads(t.app.ctx);
+    expect((await owner.req('GET', '/api/downloads?history=true')).json()[0]).toMatchObject({ status: 'failed', error: expect.stringMatching(/full Blu-ray disc copy.*blocklisted/) });
+    const blocked = t.app.ctx.dbHandle.sqlite.prepare('SELECT release_title AS title FROM blocklist').all();
+    expect(blocked).toHaveLength(1);
+    // Nothing on disk is deleted for it.
+    expect(fs.existsSync(path.join(folder, 'BDMV', 'STREAM', '00001.m2ts'))).toBe(true);
+  });
+
   it('managers skip approval', async () => {
     const r = (await owner.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149 })).json();
     expect(r.status).toBe('approved');

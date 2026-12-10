@@ -175,6 +175,8 @@ export const SETTINGS = {
       removeCompletedDownloads: z.boolean().default(false),
       /** Unpack RAR, 7z and zip downloads that arrive with no video beside them (needs unar, which the image has). */
       unpackArchives: z.boolean().default(true),
+      /** Once a usenet download is imported, delete what's left of it in the downloads folder (archives, episodes the library already had). */
+      cleanUpImported: z.boolean().default(true),
       /** Movies and shows dropped here are matched on TMDB and moved into the library. Empty turns it off. */
       watchFolder: z.string().trim().max(1000).default(''),
       /** Every few minutes, import finished downloads left in the downloads folder for titles Cinemask monitors, and clear out emptied release folders. */

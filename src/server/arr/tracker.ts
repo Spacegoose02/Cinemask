@@ -6,9 +6,9 @@ import { BingeBanditClient } from '../integrations/bingebandit.js';
 import { JellyfinClient } from '../integrations/jellyfin.js';
 import { EmbyClient } from '../integrations/emby.js';
 import { createClient, type ClientItem } from './clients.js';
-import { importDownload, locateDownload, mapRemotePath } from './importer.js';
+import { FullDiscError, importDownload, locateDownload, mapRemotePath } from './importer.js';
 import { removeUnpacked, unpackDownload } from './unpack.js';
-import { removeLeftovers } from './sweep.js';
+import { removeImportedRelease, removeLeftovers } from './sweep.js';
 import { deliverLink } from './direct.js';
 import { autoSearch } from './search.js';
 import { autoTrailer } from '../trailers/service.js';
@@ -166,6 +166,8 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
         if (unpacked) removeUnpacked(location);
         // Moved into the library: the release folder only holds leftovers (.nfo, artwork) now.
         if (r.imported.length || r.held.length) removeLeftovers(ctx, location);
+        // A usenet download has nothing to seed: its archives and the episodes the library already had go too.
+        if ((r.imported.length || r.held.length) && d.protocol === 'usenet') removeImportedRelease(ctx, location);
         if (r.imported.length) {
           imported = true;
           const row = ctx.db.select().from(monitored).where(eq(monitored.id, d.monitoredId)).get();
@@ -181,7 +183,9 @@ async function pollClients(ctx: AppContext, active: (typeof downloads.$inferSele
           }
         }
       } catch (err) {
-        ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, d.id)).run();
+        // A full disc copy will never import: blocklist it and look for a release that will.
+        if (err instanceof FullDiscError) await failDownload(ctx, d.id, `${err.message} The release is blocklisted so it isn't grabbed again.`);
+        else ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, d.id)).run();
       }
     }
   }

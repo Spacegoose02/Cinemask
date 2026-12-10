@@ -17,6 +17,8 @@ export interface ParsedRelease {
   group: string | null;
   /** Recorded in a cinema or from a pre-release copy: CAM, TELESYNC, TELECINE or SCREENER. */
   theatrical: 'cam' | 'telesync' | 'telecine' | 'screener' | null;
+  /** A whole Blu-ray disc (BDMV folders of .m2ts streams) or disc image, not a video file. */
+  fullDisc: boolean;
 }
 
 const LANGUAGES: [RegExp, string][] = [
@@ -176,7 +178,17 @@ export function parseRelease(raw: string): ParsedRelease {
     languages: languages.length ? languages : ['en'],
     group,
     theatrical,
+    fullDisc: isFullDiscName(s),
   };
+}
+
+/**
+ * Full disc releases: named as such (BDMV, BD25/BD50, COMPLETE BLURAY, BR-DISK, BDISO), or a Blu-ray
+ * with the disc's own video codec (AVC, VC-1, MPEG-2) and no sign of an encode or remux.
+ */
+function isFullDiscName(s: string): boolean {
+  if (/\b(bdmv|bd ?(25|50|66|100)|br ?disk|bd ?iso|complete[ .-]+(uhd[ .-]+)?blu ?-?ray)\b/i.test(s)) return true;
+  return /\bblu ?-?ray\b/i.test(s) && /\b(avc|vc ?-?1|mpeg ?-?2)\b/i.test(s) && !/\b(remux|x26[45]|h ?\.?26[45]|[a-z]*rip|encode)\b/i.test(s);
 }
 
 function range(a: number, b: number): number[] {

@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 - **Pages full of posters no longer hold up the server.** Each poster asks whether its title is already in the library, and with thousands of folders in the library each answer took about 100 ms of the server's full attention, one after another, so a page of 20 posters refreshing every few seconds kept Cinemask busy most of the time. The library folder names are now matched from a prepared list (about 1 ms each), an old list is refreshed in the background instead of making a request wait for the network share, and the app doesn't ask again for 30 seconds unless something changed.
+- **Imported usenet downloads no longer pile up in the downloads folder.** Once a usenet download is in the library, Cinemask deletes what's left of it: the RAR or 7z archives it was unpacked from, and the episodes of a season pack the library already had. The downloads folder sweep clears out ones imported earlier too, an hour after they last changed. Torrents are left alone so they can keep seeding. Turn it off with **Clean up usenet downloads after importing** in Settings → Media management.
+- **Full Blu-ray disc copies are no longer grabbed.** Releases named as a whole disc (BDMV, BD25/BD50, COMPLETE BLURAY, or a Blu-ray with the disc's own AVC/VC-1 video and no encode) are rejected in search, since Cinemask can only import video files. One that slips through is recognised when it finishes (a BDMV folder or .m2ts files), blocklisted and searched for again instead of failing with "No video files found".
 - **A page that crashes no longer leaves a blank screen.** It shows a Reload button, and opening another page from the menu still works.
 
 ## [0.48.2] - 2026-12-08

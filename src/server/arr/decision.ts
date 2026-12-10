@@ -93,6 +93,7 @@ export function decide(release: Release, target: Target, profile: Profile, block
   }
 
   if (opts.skipCam && parsed.theatrical) rejections.push(`${THEATRICAL_LABEL[parsed.theatrical]} copy (turned off in Settings → Media management)`);
+  if (parsed.fullDisc) rejections.push("Full Blu-ray disc copy (BDMV), which can't be imported");
   if (!profile.qualities.includes(parsed.quality)) rejections.push(`${parsed.quality} is not allowed by "${profile.name}"`);
   if (profile.language !== 'any' && !parsed.languages.includes(profile.language) && !parsed.languages.includes('multi')) {
     rejections.push(`Language is ${parsed.languages.join(', ')}, wanted ${profile.language}`);
