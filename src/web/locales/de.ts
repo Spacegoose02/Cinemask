@@ -181,6 +181,7 @@ const messages: Record<string, string> = {
   "Recently added": "Kürzlich hinzugefügt",
   "Recently aired": "Kürzlich ausgestrahlt",
   "Release date": "Erscheinungsdatum",
+  "Size on disk": "Größe auf der Festplatte",
   "Remove": "Entfernen",
   "Remove this request?": "Diese Anfrage entfernen?",
   "Report a problem": "Problem melden",

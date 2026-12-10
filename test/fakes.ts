@@ -27,7 +27,7 @@ export const plexRoutes = {
   [`${PLEX}/library/sections/1/all`]: () => ({
     MediaContainer: {
       Metadata: [
-        { ratingKey: '10', type: 'movie', title: 'Paddington', year: 2014, addedAt: 1700000000, Guid: [{ id: 'tmdb://116149' }, { id: 'imdb://tt1109624' }], Media: [{ videoResolution: '1080' }], viewCount: 3, lastViewedAt: 1720000000, Label: [{ tag: 'Kids' }] },
+        { ratingKey: '10', type: 'movie', title: 'Paddington', year: 2014, addedAt: 1700000000, Guid: [{ id: 'tmdb://116149' }, { id: 'imdb://tt1109624' }], Media: [{ videoResolution: '1080', Part: [{ size: 2_000_000_000 }] }], viewCount: 3, lastViewedAt: 1720000000, Label: [{ tag: 'Kids' }] },
         { ratingKey: '11', type: 'movie', title: 'Old Agent Movie', year: 1999, Guid: [{ id: 'imdb://tt0000001' }], Media: [{ videoResolution: 'sd' }] },
       ],
     },
@@ -37,8 +37,8 @@ export const plexRoutes = {
       ? {
           MediaContainer: {
             Metadata: [
-              { ratingKey: '201', grandparentRatingKey: '20', parentIndex: 1, index: 1, title: 'Pilot', Media: [{ videoResolution: '4k' }], viewCount: 1, lastViewedAt: 1715000000 },
-              { ratingKey: '202', grandparentRatingKey: '20', parentIndex: 1, index: 2, title: 'Two', addedAt: 1730000000, Media: [{ videoResolution: '1080' }] },
+              { ratingKey: '201', grandparentRatingKey: '20', parentIndex: 1, index: 1, title: 'Pilot', Media: [{ videoResolution: '4k', Part: [{ size: 300_000_000 }] }], viewCount: 1, lastViewedAt: 1715000000 },
+              { ratingKey: '202', grandparentRatingKey: '20', parentIndex: 1, index: 2, title: 'Two', addedAt: 1730000000, Media: [{ videoResolution: '1080', Part: [{ size: 200_000_000 }, { size: 300_000_000 }] }] },
             ],
           },
         }
@@ -149,10 +149,10 @@ export const jellyfinRoutes = {
   [`${JELLYFIN}/System/Info`]: () => ({ ServerName: 'Family Jellyfin', Version: '10.10.0', Id: 'jf1' }),
   [`${JELLYFIN}/Items`]: (url: URL) =>
     url.searchParams.get('IncludeItemTypes') === 'Episode'
-      ? { Items: [{ Id: 'e1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', ParentIndexNumber: 1, IndexNumber: 3, MediaStreams: [{ Type: 'Video', Height: 720 }] }] }
+      ? { Items: [{ Id: 'e1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', ParentIndexNumber: 1, IndexNumber: 3, MediaSources: [{ Size: 400_000_000, MediaStreams: [{ Type: 'Video', Height: 720 }] }] }] }
       : {
           Items: [
-            { Id: 'm1', Type: 'Movie', Name: 'Paddington', ProductionYear: 2014, ProviderIds: { Tmdb: '116149' }, MediaStreams: [{ Type: 'Video', Height: 2160 }], DateCreated: '2024-01-01T00:00:00Z' },
+            { Id: 'm1', Type: 'Movie', Name: 'Paddington', ProductionYear: 2014, ProviderIds: { Tmdb: '116149' }, MediaSources: [{ Size: 2_100_000_000, MediaStreams: [{ Type: 'Video', Height: 2160 }] }], DateCreated: '2024-01-01T00:00:00Z' },
             { Id: 's1', Type: 'Series', Name: 'Bluey', ProductionYear: 2018, ProviderIds: { Tmdb: '82728' } },
           ],
         },
@@ -161,7 +161,7 @@ export const jellyfinRoutes = {
 export const BINGEBANDIT = 'http://bingebandit.local:8080';
 
 const bbItems: Record<number, unknown> = {
-  100: { item: { id: 100, kind: 'movie', title: 'Paddington', year: 2014, tmdbId: 116149, addedAt: 1700000000, labels: ['Kids'], watch: { watched: true, updatedAt: 1720000000 } }, files: [{ height: 1080 }] },
+  100: { item: { id: 100, kind: 'movie', title: 'Paddington', year: 2014, tmdbId: 116149, addedAt: 1700000000, labels: ['Kids'], watch: { watched: true, updatedAt: 1720000000 } }, files: [{ height: 1080, size: 1_400_000_000 }] },
   200: { item: { id: 200, kind: 'show', title: 'Bluey' }, children: [{ id: 201, kind: 'season', title: 'Season 1', seasonNumber: 1, addedAt: 1710000000 }] },
   201: {
     item: { id: 201, kind: 'season' },
@@ -194,8 +194,8 @@ export const bingeBanditRoutes = {
 export const bingeBanditFiles = {
   [`${BINGEBANDIT}/api/admin/files`]: () => ({
     files: [
-      { fileId: 1, itemId: 100, kind: 'movie', height: 1080 },
-      { fileId: 2, itemId: 202, kind: 'episode', height: 2160 },
+      { fileId: 1, itemId: 100, kind: 'movie', height: 1080, size: 1_500_000_000 },
+      { fileId: 2, itemId: 202, kind: 'episode', height: 2160, size: 600_000_000 },
       { fileId: 3, itemId: 203, kind: 'episode', height: 720 },
     ],
     total: 3,

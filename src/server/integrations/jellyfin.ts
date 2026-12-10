@@ -1,6 +1,8 @@
 import { connectError, fetchJson, IntegrationError, normalizeResolution } from './http.js';
 import type { MediaKind } from '../db/schema.js';
-import { rollUpViews, type LiveSession, type MediaServerClient, type ServerFile, type ServerItem } from './mediaserver.js';
+import { rollUpViews, sumSizes, type LiveSession, type MediaServerClient, type ServerFile, type ServerItem } from './mediaserver.js';
+
+type JfStream = { Type: string; Height?: number; Width?: number };
 
 interface JfItem {
   Id: string;
@@ -9,7 +11,9 @@ interface JfItem {
   ProductionYear?: number;
   DateCreated?: string;
   ProviderIds?: Record<string, string>;
-  MediaStreams?: { Type: string; Height?: number; Width?: number }[];
+  MediaStreams?: JfStream[];
+  /** Each version of the item: its size, and its streams (the same as MediaStreams for the first). */
+  MediaSources?: { Size?: number; MediaStreams?: JfStream[] }[];
   SeriesId?: string;
   ParentIndexNumber?: number;
   IndexNumber?: number;
@@ -27,10 +31,12 @@ const plays = (i: JfItem) => ({
  * width counts too (as 16:9), or it would pass for 720p, and a cropped 720p one for SD.
  */
 function height(item: JfItem): number | undefined {
-  const v = item.MediaStreams?.find((s) => s.Type === 'Video');
+  const v = (item.MediaStreams ?? item.MediaSources?.[0]?.MediaStreams)?.find((s) => s.Type === 'Video');
   if (!v?.Height && !v?.Width) return undefined;
   return Math.max(v.Height ?? 0, Math.round(((v.Width ?? 0) * 9) / 16));
 }
+
+const jfSize = (item: JfItem) => sumSizes((item.MediaSources ?? []).map((s) => s.Size));
 
 export class JellyfinClient implements MediaServerClient {
   /** The name errors use. */
@@ -94,7 +100,8 @@ export class JellyfinClient implements MediaServerClient {
   }
 
   async fetchLibrary(): Promise<ServerItem[]> {
-    const fields = 'Fields=ProviderIds,MediaStreams,DateCreated,ProductionYear,Tags';
+    // MediaSources carries each file's size and its streams, so MediaStreams isn't asked for as well.
+    const fields = 'Fields=ProviderIds,MediaSources,DateCreated,ProductionYear,Tags';
     const userId = await this.adminUserId();
     const asUser = userId ? `&UserId=${encodeURIComponent(userId)}` : '';
     const top = await this.get<{ Items: JfItem[] }>(`/Items?Recursive=true&IncludeItemTypes=Movie,Series&${fields}${asUser}`);
@@ -113,18 +120,19 @@ export class JellyfinClient implements MediaServerClient {
         addedAt: i.DateCreated ? Date.parse(i.DateCreated) : null,
         ...plays(i),
         labels: i.Tags ?? [],
+        sizeBytes: i.Type === 'Movie' ? jfSize(i) : null,
         episodes: i.Type === 'Series' ? [] : undefined,
       };
       byId.set(i.Id, item);
       return item;
     });
-    const eps = await this.get<{ Items: JfItem[] }>(`/Items?Recursive=true&IncludeItemTypes=Episode&Fields=MediaStreams,DateCreated${asUser}`);
+    const eps = await this.get<{ Items: JfItem[] }>(`/Items?Recursive=true&IncludeItemTypes=Episode&Fields=MediaSources,DateCreated${asUser}`);
     for (const e of eps.Items) {
       const show = e.SeriesId ? byId.get(e.SeriesId) : undefined;
       if (!show || e.ParentIndexNumber === undefined || e.IndexNumber === undefined) continue;
       // A show counts as added when its newest episode was, so new episodes reach Recently added.
       if (e.DateCreated) show.addedAt = Math.max(show.addedAt ?? 0, Date.parse(e.DateCreated));
-      show.episodes!.push({ season: e.ParentIndexNumber, episode: e.IndexNumber, title: e.Name, resolution: normalizeResolution(height(e)), ...plays(e) });
+      show.episodes!.push({ season: e.ParentIndexNumber, episode: e.IndexNumber, title: e.Name, resolution: normalizeResolution(height(e)), ...plays(e), sizeBytes: jfSize(e) });
     }
     for (const item of items) rollUpViews(item);
     return items;

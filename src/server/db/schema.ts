@@ -219,6 +219,8 @@ export const libraryItems = sqliteTable(
     labels: text('labels'),
     /** The Plex or BingeBandit library the item is in ("Movies", "Kids Movies"); null for Jellyfin. */
     library: text('library'),
+    /** Bytes its files take, as the server reports them (a show adds up its episodes). Null when the server doesn't say. */
+    sizeBytes: integer('size_bytes'),
   },
   (t) => [uniqueIndex('library_server_key').on(t.server, t.externalKey), index('library_items_media_idx').on(t.mediaId)],
 );
@@ -236,6 +238,7 @@ export const libraryEpisodes = sqliteTable(
     resolution: text('resolution'),
     viewCount: integer('view_count'),
     lastViewedAt: integer('last_viewed_at'),
+    sizeBytes: integer('size_bytes'),
   },
   (t) => [index('library_episodes_item_idx').on(t.libraryItemId, t.season, t.episode)],
 );

@@ -1,6 +1,6 @@
 import { connectError, fetchJson, IntegrationError, normalizeResolution } from './http.js';
 import type { MediaKind } from '../db/schema.js';
-import { rollUpViews, type LiveSession, type MediaServerClient, type ServerFile, type ServerItem } from './mediaserver.js';
+import { rollUpViews, sumSizes, type LiveSession, type MediaServerClient, type ServerFile, type ServerItem } from './mediaserver.js';
 
 interface PlexGuid {
   id: string;
@@ -12,7 +12,7 @@ interface PlexMetadata {
   year?: number;
   addedAt?: number;
   Guid?: PlexGuid[];
-  Media?: { videoResolution?: string }[];
+  Media?: { videoResolution?: string; Part?: { size?: number }[] }[];
   grandparentRatingKey?: string;
   parentIndex?: number;
   index?: number;
@@ -20,6 +20,9 @@ interface PlexMetadata {
   lastViewedAt?: number;
   Label?: { tag: string }[];
 }
+/** Every file of every version (Part) of an item, added up. */
+const plexSize = (m: PlexMetadata) => sumSizes((m.Media ?? []).flatMap((v) => (v.Part ?? []).map((p) => p.size)));
+
 interface Container<T> {
   MediaContainer: T;
 }
@@ -125,6 +128,7 @@ export class PlexClient implements MediaServerClient {
           lastViewedAt: m.lastViewedAt ? m.lastViewedAt * 1000 : null,
           labels: (m.Label ?? []).map((l) => l.tag),
           library: section.title ?? null,
+          sizeBytes: section.type === 'movie' ? plexSize(m) : null,
           episodes: section.type === 'show' ? [] : undefined,
         };
         byKey.set(m.ratingKey, item);
@@ -145,6 +149,7 @@ export class PlexClient implements MediaServerClient {
             resolution: normalizeResolution(e.Media?.[0]?.videoResolution),
             viewCount: e.viewCount ?? 0,
             lastViewedAt: e.lastViewedAt ? e.lastViewedAt * 1000 : null,
+            sizeBytes: plexSize(e),
           });
         }
         for (const item of byKey.values()) rollUpViews(item);

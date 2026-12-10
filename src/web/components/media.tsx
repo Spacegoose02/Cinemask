@@ -9,7 +9,7 @@ import {
   type Availability,
   type MediaCardData,
 } from "../lib/media";
-import { api, hasRole } from "../lib/api";
+import { api, formatBytes, hasRole } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { t } from "../lib/i18n";
 import { ChooseFolder, useRootFolders, type RootFolder } from "./MediaActions";
@@ -171,6 +171,7 @@ export function MediaCard({
 }) {
   const img = poster(item.posterPath);
   const status = item.availability?.status ?? "on_server";
+  const size = item.sizeBytes ?? item.availability?.sizeBytes ?? null;
   const body = (
     <div className="group">
       <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-border bg-surface-2">
@@ -209,6 +210,9 @@ export function MediaCard({
       <div className="mt-1.5 truncate text-sm">{item.title}</div>
       <div className="text-xs text-muted">
         {item.year ?? ""} · {item.kind === "movie" ? "Movie" : "Series"}
+        {size ? (
+          <span title={t("Size on disk")}> · {formatBytes(size)}</span>
+        ) : null}
       </div>
     </div>
   );

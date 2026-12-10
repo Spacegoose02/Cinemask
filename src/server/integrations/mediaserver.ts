@@ -17,7 +17,16 @@ export interface ServerItem {
   labels?: string[];
   /** The library (Plex section) the item is in. */
   library?: string | null;
-  episodes?: { season: number; episode: number; title: string | null; resolution: string | null; viewCount?: number | null; lastViewedAt?: number | null }[];
+  /** Bytes the item's files take, when the server says. A show's comes from its episodes. */
+  sizeBytes?: number | null;
+  episodes?: { season: number; episode: number; title: string | null; resolution: string | null; viewCount?: number | null; lastViewedAt?: number | null; sizeBytes?: number | null }[];
+}
+
+/** Adds up file sizes, or null when none of them is known (0 means known and empty). */
+export function sumSizes(sizes: (number | null | undefined)[]): number | null {
+  let total: number | null = null;
+  for (const s of sizes) if (typeof s === 'number' && Number.isFinite(s) && s >= 0) total = (total ?? 0) + s;
+  return total;
 }
 
 /** Rolls episode plays up to the show: the fewest plays of any episode is how often the whole show was watched. */

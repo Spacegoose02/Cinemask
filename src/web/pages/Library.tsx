@@ -27,6 +27,7 @@ interface LibraryItem {
   viewCount: number | null;
   lastViewedAt: number | null;
   itemIds: number[];
+  sizeBytes: number | null;
 }
 
 const PAGE_SIZE = 60;
@@ -111,6 +112,7 @@ export function LibraryPage() {
             <option value="year">{t('Year')}</option>
             <option value="release">{t('Release date')}</option>
             <option value="rating">{t('Rating')}</option>
+            <option value="size">{t('Size on disk')}</option>
           </select>
           {isManager && (
             <button className="btn-secondary" onClick={() => setDupes(true)}>

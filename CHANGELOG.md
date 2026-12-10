@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Size on disk in the Library.** Sort the Library by **Size on disk** (biggest first), and see how much room each title takes under its poster, on its page, and for each season of a show. Sizes come from what Plex, Jellyfin, Emby and BingeBandit already report during library sync, so nothing walks the disk; they fill in after the next sync. A title on two servers counts once.
+
 ## [0.48.3] - 2026-12-10
 
 ### Changed
