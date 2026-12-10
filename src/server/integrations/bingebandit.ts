@@ -1,5 +1,5 @@
 import { connectError, fetchJson, IntegrationError, normalizeResolution } from './http.js';
-import { rollUpViews, type MediaServerClient, type ServerItem } from './mediaserver.js';
+import { rollUpViews, sumSizes, type MediaServerClient, type ServerItem } from './mediaserver.js';
 
 interface BbLibrary {
   id: number;
@@ -45,9 +45,12 @@ export interface BbCollection {
 /** Hand-picked: Cinemask can only set the members of a collection with no rules and no list. */
 export const handPicked = (c: BbCollection) => !c.listUrl && !c.labelRule && !c.genreRule && !c.studioRule && !c.yearFrom && !c.yearTo;
 
+/** A video file. size is in bytes, on BingeBandit versions that report it. */
+type BbFile = { height: number; size?: number };
+
 interface BbDetail {
   item: BbItem;
-  files?: { height: number }[];
+  files?: BbFile[];
   children?: BbItem[];
 }
 
@@ -56,11 +59,19 @@ const plays = (i: BbItem) => ({
   lastViewedAt: i.watch?.watched && i.watch.updatedAt ? i.watch.updatedAt * 1000 : null,
 });
 
+/** What Cinemask reads from an item's files: the best resolution and the bytes they take. */
+type FileFacts = { resolution: string | null; sizeBytes: number | null };
+
+const factsOf = (files: BbFile[]): FileFacts => ({
+  resolution: normalizeResolution(Math.max(0, ...files.map((f) => f.height ?? 0)) || null),
+  sizeBytes: sumSizes(files.map((f) => f.size)),
+});
+
 /**
- * Resolutions already read, by server and item id, for BingeBandit versions without
+ * File facts already read, by server and item id, for BingeBandit versions without
  * /api/admin/files: each movie and episode costs a request the first time; after that only new ones do.
  */
-const resolutions = new Map<string, { addedAt: number; resolution: string | null }>();
+const resolutions = new Map<string, { addedAt: number; facts: FileFacts }>();
 
 /** Runs fn over items, a few at a time. */
 async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
@@ -133,15 +144,19 @@ export class BingeBanditClient implements MediaServerClient {
   }
 
   /**
-   * The tallest file of every movie and episode, by item id, from /api/admin/files. Null when this
+   * The files of every movie and episode, by item id, from /api/admin/files. Null when this
    * BingeBandit is older than that endpoint or the key isn't an admin's.
    */
-  private async heights(): Promise<Map<number, number> | null> {
-    const out = new Map<number, number>();
+  private async allFiles(): Promise<Map<number, BbFile[]> | null> {
+    const out = new Map<number, BbFile[]>();
     try {
       for (let offset = 0; ; offset += 1000) {
-        const page = await this.get<{ files: { itemId: number; height: number }[] | null; total: number }>(`/api/admin/files?offset=${offset}&limit=1000`);
-        for (const f of page.files ?? []) out.set(f.itemId, Math.max(out.get(f.itemId) ?? 0, f.height ?? 0));
+        const page = await this.get<{ files: (BbFile & { itemId: number })[] | null; total: number }>(`/api/admin/files?offset=${offset}&limit=1000`);
+        for (const f of page.files ?? []) {
+          const list = out.get(f.itemId) ?? [];
+          list.push(f);
+          out.set(f.itemId, list);
+        }
         if (!page.files?.length || offset + 1000 >= page.total) break;
       }
     } catch (err) {
@@ -151,15 +166,15 @@ export class BingeBanditClient implements MediaServerClient {
     return out;
   }
 
-  private async resolution(item: BbItem, heights: Map<number, number> | null): Promise<string | null> {
-    if (heights) return normalizeResolution(heights.get(item.id) || null);
+  private async facts(item: BbItem, files: Map<number, BbFile[]> | null): Promise<FileFacts> {
+    if (files) return factsOf(files.get(item.id) ?? []);
     const key = `${this.base}|${item.id}`;
     const hit = resolutions.get(key);
-    if (hit && hit.addedAt === item.addedAt) return hit.resolution;
+    if (hit && hit.addedAt === item.addedAt) return hit.facts;
     const d = await this.get<BbDetail>(`/api/items/${item.id}`);
-    const resolution = normalizeResolution(Math.max(0, ...(d.files ?? []).map((f) => f.height ?? 0)) || null);
-    resolutions.set(key, { addedAt: item.addedAt, resolution });
-    return resolution;
+    const facts = factsOf(d.files ?? []);
+    resolutions.set(key, { addedAt: item.addedAt, facts });
+    return facts;
   }
 
   /** Every episode of a show: its seasons, then each season's episodes. */
@@ -177,7 +192,7 @@ export class BingeBanditClient implements MediaServerClient {
 
   async fetchLibrary(): Promise<ServerItem[]> {
     const libs = await this.libraries();
-    const heights = await this.heights();
+    const files = await this.allFiles();
     const items: ServerItem[] = [];
     for (const lib of libs) {
       const found: BbItem[] = [];
@@ -199,19 +214,20 @@ export class BingeBanditClient implements MediaServerClient {
             tmdbId: i.tmdbId || null,
             tvdbId: i.tvdbId || null,
             imdbId: i.imdbId || null,
-            resolution: i.kind === 'movie' ? await this.resolution(i, heights) : null,
+            resolution: null,
             addedAt: i.addedAt ? i.addedAt * 1000 : null,
             ...plays(i),
             labels: i.labels ?? [],
             library: lib.name,
           };
+          if (i.kind === 'movie') Object.assign(item, await this.facts(i, files));
           if (i.kind === 'show') {
             const eps = (await this.episodes(i)).filter((e) => e.seasonNumber !== undefined && e.episodeNumber !== undefined);
             item.episodes = [];
             await eachLimited(eps, 4, async (e) => {
               // A show counts as added when its newest episode was, so new episodes reach Recently added.
               if (e.addedAt) item.addedAt = Math.max(item.addedAt ?? 0, e.addedAt * 1000);
-              item.episodes!.push({ season: e.seasonNumber!, episode: e.episodeNumber!, title: e.title, resolution: await this.resolution(e, heights), ...plays(e) });
+              item.episodes!.push({ season: e.seasonNumber!, episode: e.episodeNumber!, title: e.title, ...(await this.facts(e, files)), ...plays(e) });
             });
             rollUpViews(item);
           }

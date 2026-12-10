@@ -5,6 +5,8 @@ export interface AvailabilityInfo {
   status: Availability;
   resolution: string | null;
   servers: string[];
+  /** Bytes on disk as the media server reports it; null when it doesn't say. */
+  sizeBytes?: number | null;
 }
 
 /** A media server's name as people know it. */
@@ -18,6 +20,8 @@ export interface MediaCardData {
   posterPath: string | null;
   availability?: AvailabilityInfo;
   resolution?: string | null;
+  /** Bytes on disk (Library); otherwise availability.sizeBytes is used. */
+  sizeBytes?: number | null;
   /** Plays on Plex/Jellyfin; a show counts once every episode has been played. */
   viewCount?: number | null;
   /** Library rows behind the card. A title with no TMDB match opens its library page through these. */

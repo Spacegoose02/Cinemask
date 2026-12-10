@@ -8,7 +8,7 @@ import { bestResolution } from '../integrations/http.js';
 import { BingeBanditClient } from '../integrations/bingebandit.js';
 import { JellyfinClient } from '../integrations/jellyfin.js';
 import { EmbyClient } from '../integrations/emby.js';
-import type { MediaServerClient, ServerItem } from '../integrations/mediaserver.js';
+import { sumSizes, type MediaServerClient, type ServerItem } from '../integrations/mediaserver.js';
 import { MdblistClient } from '../integrations/mdblist.js';
 import { PlexClient } from '../integrations/plex.js';
 import { pickTrailer, releaseDates, TmdbClient, type TmdbMovie, type TmdbSearchResult, type TmdbShow } from '../integrations/tmdb.js';
@@ -154,6 +154,14 @@ export interface AvailabilityInfo {
   status: Availability;
   resolution: string | null;
   servers: ServerType[];
+  /** Bytes on disk, as the media servers report it. On two servers it's the bigger copy, not both added up, as they usually share the files. */
+  sizeBytes: number | null;
+}
+
+/** The biggest known size, or null when none is known. */
+function maxSize(sizes: (number | null)[]): number | null {
+  const known = sizes.filter((s): s is number => s !== null);
+  return known.length ? Math.max(...known) : null;
 }
 
 /** Availability for many TMDB ids at once (for lists and search results). */
@@ -161,7 +169,7 @@ export function availabilityFor(ctx: AppContext, kind: MediaKind, items: { tmdbI
   const ids = [...new Set(items.map((i) => i.tmdbId))];
   const rows = ids.length
     ? ctx.db
-        .select({ tmdbId: libraryItems.tmdbId, server: libraryItems.server, resolution: libraryItems.resolution, id: libraryItems.id })
+        .select({ tmdbId: libraryItems.tmdbId, server: libraryItems.server, resolution: libraryItems.resolution, id: libraryItems.id, sizeBytes: libraryItems.sizeBytes })
         .from(libraryItems)
         .where(and(eq(libraryItems.kind, kind), inArray(libraryItems.tmdbId, ids)))
         .all()
@@ -183,16 +191,16 @@ export function availabilityFor(ctx: AppContext, kind: MediaKind, items: { tmdbI
           .all();
         resolution = bestResolution(eps.map((e) => e.resolution));
       }
-      out.set(item.tmdbId, { status: 'on_server', resolution, servers: [...new Set(found.map((f) => f.server))] });
+      out.set(item.tmdbId, { status: 'on_server', resolution, servers: [...new Set(found.map((f) => f.server))], sizeBytes: maxSize(found.map((f) => f.sizeBytes)) });
     } else {
       const released = isReleased(kind, { releaseDate: m?.releaseDate ?? item.releaseDate, digitalRelease: m?.digitalRelease, physicalRelease: m?.physicalRelease });
-      out.set(item.tmdbId, { status: released ? 'not_on_server' : 'not_available', resolution: null, servers: [] });
+      out.set(item.tmdbId, { status: released ? 'not_on_server' : 'not_available', resolution: null, servers: [], sizeBytes: null });
     }
   }
   return out;
 }
 
-export type ServerEpisode = { resolution: string | null; servers: ServerType[]; viewCount: number | null; lastViewedAt: number | null };
+export type ServerEpisode = { resolution: string | null; servers: ServerType[]; viewCount: number | null; lastViewedAt: number | null; sizeBytes: number | null };
 
 /** Episodes on any server for a show, keyed "season:episode". */
 export function episodesOnServer(ctx: AppContext, tmdbId: number): Map<string, ServerEpisode> {
@@ -206,7 +214,7 @@ export function episodesOnServerFor(ctx: AppContext, tmdbIds: number[]): Map<num
   // Kept well under SQLite's limit on bound parameters.
   for (let i = 0; i < ids.length; i += 500) {
     const rows = ctx.db
-      .select({ tmdbId: libraryItems.tmdbId, server: libraryItems.server, season: libraryEpisodes.season, episode: libraryEpisodes.episode, resolution: libraryEpisodes.resolution, viewCount: libraryEpisodes.viewCount, lastViewedAt: libraryEpisodes.lastViewedAt })
+      .select({ tmdbId: libraryItems.tmdbId, server: libraryItems.server, season: libraryEpisodes.season, episode: libraryEpisodes.episode, resolution: libraryEpisodes.resolution, viewCount: libraryEpisodes.viewCount, lastViewedAt: libraryEpisodes.lastViewedAt, sizeBytes: libraryEpisodes.sizeBytes })
       .from(libraryEpisodes)
       .innerJoin(libraryItems, eq(libraryItems.id, libraryEpisodes.libraryItemId))
       .where(and(eq(libraryItems.kind, 'show'), inArray(libraryItems.tmdbId, ids.slice(i, i + 500))))
@@ -224,6 +232,7 @@ export function episodesOnServerFor(ctx: AppContext, tmdbIds: number[]): Map<num
         // Watched on either server counts; plays are added up across them.
         viewCount: e.viewCount === null && !prev ? null : (prev?.viewCount ?? 0) + (e.viewCount ?? 0),
         lastViewedAt: Math.max(prev?.lastViewedAt ?? 0, e.lastViewedAt ?? 0) || null,
+        sizeBytes: maxSize([prev?.sizeBytes ?? null, e.sizeBytes]),
       });
     }
   }
@@ -419,6 +428,8 @@ export class LibrarySync {
             lastViewedAt: item.lastViewedAt ?? null,
             labels: item.labels?.length ? JSON.stringify(item.labels) : null,
             library: item.library ?? null,
+            // A show's size is its episodes' added up.
+            sizeBytes: item.kind === 'show' && item.episodes?.length ? sumSizes(item.episodes.map((e) => e.sizeBytes)) : (item.sizeBytes ?? null),
           })
           .onConflictDoNothing()
           .returning({ id: libraryItems.id })
@@ -427,7 +438,7 @@ export class LibrarySync {
           for (const e of item.episodes) {
             this.ctx.db
               .insert(libraryEpisodes)
-              .values({ libraryItemId: row.id, season: e.season, episode: e.episode, title: e.title, resolution: e.resolution, viewCount: e.viewCount ?? null, lastViewedAt: e.lastViewedAt ?? null })
+              .values({ libraryItemId: row.id, season: e.season, episode: e.episode, title: e.title, resolution: e.resolution, viewCount: e.viewCount ?? null, lastViewedAt: e.lastViewedAt ?? null, sizeBytes: e.sizeBytes ?? null })
               .run();
           }
         }

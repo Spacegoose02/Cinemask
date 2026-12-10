@@ -1149,6 +1149,15 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: 43,
+    name: 'library sizes on disk',
+    // Filled by the next library sync from what the media server reports, so nothing walks the disk.
+    sql: `
+      ALTER TABLE library_items ADD COLUMN size_bytes INTEGER;
+      ALTER TABLE library_episodes ADD COLUMN size_bytes INTEGER;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

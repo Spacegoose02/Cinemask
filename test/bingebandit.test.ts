@@ -23,10 +23,16 @@ describe('BingeBandit library quality', () => {
     await t.librarySync.run();
     expect(t.librarySync.status.results.bingebandit).toMatchObject({ ok: true, movies: 1, episodes: 2 });
     expect((await owner.req('GET', '/api/media/movie/116149')).json().availability.resolution).toBe('1080p');
-    const eps = t.app.ctx.dbHandle.sqlite.prepare('select episode, resolution from library_episodes order by episode').all();
+    const eps = t.app.ctx.dbHandle.sqlite.prepare('select episode, resolution, size_bytes from library_episodes order by episode').all();
     expect(eps).toEqual([
-      { episode: 1, resolution: '2160p' },
-      { episode: 2, resolution: '720p' },
+      { episode: 1, resolution: '2160p', size_bytes: 600_000_000 },
+      // This BingeBandit didn't say how big the file is.
+      { episode: 2, resolution: '720p', size_bytes: null },
+    ]);
+    const sizes = (await owner.req('GET', '/api/library?sort=size')).json().items.map((i: { title: string; sizeBytes: number }) => [i.title, i.sizeBytes]);
+    expect(sizes).toEqual([
+      ['Paddington', 1_500_000_000],
+      ['Bluey', 600_000_000],
     ]);
     // Seasons are still read for episode names and plays, but no movie or episode page is.
     expect(calls.filter((u) => /\/api\/items\/(100|202|203)$/.test(new URL(u).pathname))).toEqual([]);
