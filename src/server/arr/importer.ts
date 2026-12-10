@@ -116,6 +116,30 @@ export function findArchives(p: string): string[] {
   return out;
 }
 
+/** A download that is a whole Blu-ray disc (a BDMV folder of .m2ts streams) or a disc image, which can't be imported. */
+export class FullDiscError extends Error {}
+
+/** Whether a download is a full disc copy rather than video files: a BDMV folder, .m2ts streams or an .iso image. */
+export function isFullDisc(p: string): boolean {
+  if (!fs.existsSync(p)) return false;
+  const disc = (name: string) => /\.(m2ts|iso)$/i.test(name);
+  if (fs.statSync(p).isFile()) return disc(p);
+  let found = false;
+  const walk = (dir: string, depth: number) => {
+    if (depth > 4 || found) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) {
+        if (e.name.toUpperCase() === 'BDMV') found = true;
+        else walk(path.join(dir, e.name), depth + 1);
+      } else if (disc(e.name)) found = true;
+      if (found) return;
+    }
+  };
+  walk(p, 0);
+  return found;
+}
+
 /**
  * Places a file at dest using the configured import mode. Hardlinks fall back to copying across disks.
  *
@@ -222,6 +246,11 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
     if (findArchives(located).length) {
       throw new Error(
         `${path.basename(located)} is packed in an archive with no video files beside it. Turn on "Unpack archives" in Settings → Media management, or unpacking in the download client, then retry the import.`,
+      );
+    }
+    if (isFullDisc(located)) {
+      throw new FullDiscError(
+        `${path.basename(located)} is a full Blu-ray disc copy (BDMV/.m2ts files), not video files, so it can't be imported. Delete it from the downloads folder, or convert it to .mkv and import it from Downloads → Import.`,
       );
     }
     const clientDir = path.posix.dirname(sourcePath.replace(/\\/g, '/'));

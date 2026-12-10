@@ -189,6 +189,41 @@ describe("downloads folder sweep", () => {
     });
   });
 
+  it("clears out what imported usenet downloads left behind, but not torrents or fresh ones", async () => {
+    const show = sql().prepare("SELECT id FROM monitored").get() as { id: number };
+    const now = Date.now();
+    const add = (title: string, protocol: string) =>
+      sql()
+        .prepare(
+          "INSERT INTO downloads (monitored_id, title, protocol, indexer, status, progress, added_at, completed_at, imported_at, output_path) VALUES (?, ?, ?, 'Test', 'imported', 1, ?, ?, ?, ?)",
+        )
+        .run(show.id, title, protocol, now - 86_400_000, now - 86_400_000, now - 86_400_000, `/data/Kids TV/${title}`);
+    // Only the archives are left, and a season pack's episodes the library already had.
+    add("Bluey.S01.1080p.WEB-DL-NZB", "usenet");
+    put("Kids TV/Bluey.S01.1080p.WEB-DL-NZB/Bluey.S01.1080p.WEB-DL-NZB.7z", "packed");
+    put("Kids TV/Bluey.S01.1080p.WEB-DL-NZB/Bluey.S01E05.1080p.WEB-DL-NZB.mkv");
+    // A torrent keeps its files to seed.
+    add("Bluey.S01.1080p.WEB-DL-TOR", "torrent");
+    put("Kids TV/Bluey.S01.1080p.WEB-DL-TOR/Bluey.S01.1080p.WEB-DL-TOR.rar", "packed");
+    // Imported a minute ago: left until it has settled.
+    add("Bluey.S02.1080p.WEB-DL-NEW", "usenet");
+    fs.mkdirSync(path.join(dl, "Kids TV", "Bluey.S02.1080p.WEB-DL-NEW"));
+    fs.writeFileSync(path.join(dl, "Kids TV", "Bluey.S02.1080p.WEB-DL-NEW", "x.7z"), "packed");
+    fs.utimesSync(path.join(dl, "Kids TV"), old, old);
+
+    expect(await sweepDownloads(t.app.ctx)).toMatchObject({ cleaned: 1 });
+    expect(fs.readdirSync(path.join(dl, "Kids TV")).sort()).toEqual([
+      "Bluey.S01.1080p.WEB-DL-TOR",
+      "Bluey.S02.1080p.WEB-DL-NEW",
+    ]);
+
+    // Turned off, nothing goes.
+    await owner.req("PUT", "/api/settings/media", { cleanUpImported: false });
+    put("Kids TV/Bluey.S02.1080p.WEB-DL-NEW/x.7z", "packed");
+    expect(await sweepDownloads(t.app.ctx)).toMatchObject({ cleaned: 0 });
+    expect(fs.existsSync(path.join(dl, "Kids TV", "Bluey.S02.1080p.WEB-DL-NEW"))).toBe(true);
+  });
+
   it("does nothing when turned off, unless asked by hand; only managers can ask", async () => {
     put("completed/Bluey.S01E01.1080p.WEB-DL-GRP.mkv");
     await owner.req("PUT", "/api/settings/media", { sweepDownloads: false });

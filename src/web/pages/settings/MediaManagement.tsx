@@ -184,6 +184,12 @@ export function MediaManagementSettings() {
           onChange={(v) => m.set('unpackArchives', v)}
         />
         <Toggle
+          label="Clean up usenet downloads after importing"
+          hint="Once a usenet download is in the library, delete what's left of it in the downloads folder: the RAR or 7z archives it came in, and the episodes of a season pack you already had. Torrents are left alone so they can keep seeding."
+          checked={m.values.cleanUpImported}
+          onChange={(v) => m.set('cleanUpImported', v)}
+        />
+        <Toggle
           label="Import finished downloads left in the downloads folder"
           hint="Every few minutes, anything in the downloads folder (and its category folders, like tv or completed) that matches a movie or show Cinemask monitors is imported, even if its download failed to import or was grabbed by another app. Release folders left with nothing but .nfo files and artwork are removed."
           checked={m.values.sweepDownloads}

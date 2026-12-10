@@ -157,6 +157,12 @@ describe('delay profile', () => {
   const NOW = Date.parse('2026-11-01T12:00:00Z');
   const opts = { delay: { usenet: 0, torrent: 120, bypassAtCutoff: true }, now: NOW };
 
+  it('never takes a full Blu-ray disc copy', () => {
+    const d = decide(rel('Paddington.2014.COMPLETE.BLURAY-GRP', 'usenet', 600), target, { ...profile, qualities: [...profile.qualities, 'Unknown' as never] }, new Set(), opts);
+    expect(d.accepted).toBe(false);
+    expect(d.rejections).toContain("Full Blu-ray disc copy (BDMV), which can't be imported");
+  });
+
   it('holds a new torrent back until the delay is over', () => {
     const d = decide(rel('Paddington.2014.1080p.WEB-DL', 'torrent', 30), target, profile, new Set(), opts);
     expect(d.accepted).toBe(false);

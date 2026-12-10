@@ -174,6 +174,47 @@ export function removeLeftovers(
   return true;
 }
 
+/**
+ * Deletes what is left of a usenet download in the downloads folder once it has been imported: the
+ * archives it was unpacked from, the episodes of a season pack the library already had, the .nfo
+ * files. The library has its own copy of everything it took (a hardlink, copy or move), and a usenet
+ * download, unlike a torrent, has nothing to seed. Only a release (or a file) in the downloads folder
+ * or one of its category folders, never a category folder, Cinemask's own folders or a library
+ * folder. With settleMs, only once nothing in it has changed for that long. Says whether it removed anything.
+ */
+export function removeImportedRelease(
+  ctx: AppContext,
+  location: string,
+  settleMs = 0,
+): boolean {
+  const media = ctx.settings.get("media");
+  const downloadsPath = media.downloadsPath;
+  if (!media.cleanUpImported || !downloadsPath) return false;
+  if (!insideRoot(downloadsPath, location) || !fs.existsSync(location))
+    return false;
+  const st = fs.lstatSync(location);
+  if (st.isSymbolicLink()) return false;
+  const rel = path.relative(downloadsPath, location).split(path.sep);
+  if (rel.length > 2 || OWN_FOLDERS.has(rel[0]!.toLowerCase())) return false;
+  // A category folder ("Kids TV") holds other releases; only releases themselves go.
+  if (st.isDirectory() && rel.length === 1 && !releaseLike(rel[0]!))
+    return false;
+  if (rel.some((part) => part.endsWith(UNPACKED))) return false;
+  if (listRoots(ctx).some((r) => r.path && (insideRoot(r.path, location) || insideRoot(location, r.path))))
+    return false;
+  if (media.watchFolder && (insideRoot(media.watchFolder, location) || insideRoot(location, media.watchFolder)))
+    return false;
+  if (settleMs) {
+    const files = st.isDirectory() ? allFiles(location) : [location];
+    const newest = Math.max(st.mtimeMs, ...files.map((f) => fs.statSync(f).mtimeMs));
+    if (Date.now() - newest < settleMs) return false;
+  }
+  fs.rmSync(location, { recursive: true, force: true });
+  // Unpacked beside a download that is a single archive.
+  if (st.isFile()) fs.rmSync(`${location}${UNPACKED}`, { recursive: true, force: true });
+  return true;
+}
+
 /** The monitored movie or show a release is, by its name; null when none or more than one fits. */
 function matchMonitored(ctx: AppContext, name: string, videos: string[]) {
   const parsed = parseRelease(name);
@@ -272,6 +313,7 @@ async function sweep(
       status: downloads.status,
       outputPath: downloads.outputPath,
       monitoredId: downloads.monitoredId,
+      protocol: downloads.protocol,
       addedAt: downloads.addedAt,
       completedAt: downloads.completedAt,
     })
@@ -286,6 +328,11 @@ async function sweep(
       for (const n of names) busy.add(n);
     if (r.status === "imported") for (const n of names) done.add(n);
   }
+  // Imported usenet downloads: whatever is left of them (archives, episodes the library had) can go.
+  const spent = new Set<string>();
+  for (const r of rows)
+    if (r.status === "imported" && r.protocol === "usenet")
+      for (const n of [r.title, clientName(r.outputPath)].filter(Boolean)) if (!busy.has(n)) spent.add(n);
 
   let imported = false;
   for (const full of await candidates(
@@ -296,6 +343,10 @@ async function sweep(
     if (!insideRoot(downloadsPath, full)) continue;
     const name = path.basename(full);
     if (busy.has(name)) continue;
+    if (spent.has(name)) {
+      if (removeImportedRelease(ctx, full, EMPTY_SETTLE_MS)) result.cleaned++;
+      continue;
+    }
     const videos = findVideos(full);
     if (!videos.length) {
       if (removeLeftovers(ctx, full, opts.now ? SETTLE_MS : EMPTY_SETTLE_MS))

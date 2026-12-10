@@ -44,6 +44,26 @@ describe('release parser', () => {
     expect(parseRelease('Movie.2024.1080p.WEB-DL.DDP5.1-SCR').theatrical).toBeNull();
   });
 
+  it('spots full Blu-ray disc releases', () => {
+    for (const name of [
+      'The.Huckleberry.Hound.Show.S02.1080p.Blu-ray.AVC.DTS-HD.MA.2.0-GRP',
+      'Movie.2020.COMPLETE.BLURAY-GRP',
+      'Movie.2020.COMPLETE.UHD.BLURAY-GRP',
+      'Movie.2020.1080p.BDMV-GRP',
+      'Show.S01.BD50.1080p-GRP',
+      'Movie 2020 1080p Blu-ray VC-1 DTS-HD-GRP',
+    ])
+      expect(parseRelease(name).fullDisc, name).toBe(true);
+    for (const name of [
+      'Movie.2020.1080p.BluRay.x264-GRP',
+      'Movie.2020.1080p.Blu-ray.AVC.REMUX-GRP',
+      'Movie.2020.1080p.BluRay.H.264-GRP',
+      'Movie.2020.1080p.BDRip.AVC-GRP',
+      'Show.S01E01.1080p.WEB-DL.AVC-GRP',
+    ])
+      expect(parseRelease(name).fullDisc, name).toBe(false);
+  });
+
   it('defaults to English when no language is tagged', () => {
     expect(parseRelease('Movie.2020.1080p.WEB-DL').languages).toEqual(['en']);
   });
