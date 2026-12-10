@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Cinemask opens faster.** Pages now load when they're first opened, not all at once, so the first visit downloads about 40% less (the main script went from 860 kB to 500 kB). App files are sent compressed (Brotli or gzip), and the browser keeps them until the next update instead of checking again on every visit.
 
 ### Fixed
+- **Pages full of posters no longer hold up the server.** Each poster asks whether its title is already in the library, and with thousands of folders in the library each answer took about 100 ms of the server's full attention, one after another, so a page of 20 posters refreshing every few seconds kept Cinemask busy most of the time. The library folder names are now matched from a prepared list (about 1 ms each), an old list is refreshed in the background instead of making a request wait for the network share, and the app doesn't ask again for 30 seconds unless something changed.
 - **A page that crashes no longer leaves a blank screen.** It shows a Reload button, and opening another page from the menu still works.
 
 ## [0.48.2] - 2026-12-08
