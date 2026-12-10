@@ -523,7 +523,8 @@ export function MediaActions({ m }: { m: MediaDetail }) {
   const { me } = useAuth();
   const qc = useQueryClient();
   const isManager = hasRole(me, 'manager');
-  const lookup = useQuery({ queryKey: ['lookup', m.kind, m.tmdbId], queryFn: () => api<Lookup>(`/api/monitored/lookup/${m.kind}/${m.tmdbId}`) });
+  // Kept 30 s: a page of posters remounting (or a tab refocusing) shouldn't ask again for each one. Live updates still refetch it when something changes.
+  const lookup = useQuery({ queryKey: ['lookup', m.kind, m.tmdbId], queryFn: () => api<Lookup>(`/api/monitored/lookup/${m.kind}/${m.tmdbId}`), staleTime: 30_000 });
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api<Profile[]>('/api/profiles') });
   const [askingUpgrade, setAskingUpgrade] = useState(false);
   const [requesting, setRequesting] = useState(false);

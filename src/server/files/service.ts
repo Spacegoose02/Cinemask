@@ -188,55 +188,95 @@ export const folderKey = (s: string) =>
  * the year is known, contain it.
  */
 /**
- * Folder names in each library root, kept for a few seconds. A root can hold thousands of folders on
- * a network share, and reading it is synchronous, so a page that looks up many titles at once (or
- * many open tabs refetching) would otherwise stall the whole server for every lookup.
+ * Folder names in each library root, with each name's match key worked out once. A root can hold
+ * thousands of folders on a network share, and Node's directory reads block, so read-only lookups
+ * (a page of posters asks for each one) use this listing instead of the disk. Once a listing is
+ * older than LISTING_TTL_MS it is still used, and a fresh one is read in the background, so no
+ * request ever waits on the share. Anything about to change files reads the disk fresh.
  */
-const rootListings = new Map<string, { at: number; dirs: string[] }>();
+interface RootListing {
+  at: number;
+  dirs: string[];
+  keys: Map<string, string>;
+  refreshing?: boolean;
+}
+const rootListings = new Map<string, RootListing>();
 const LISTING_TTL_MS = 15_000;
 
-function folderNames(rootPath: string, cached: boolean): string[] | null {
+function makeListing(rootPath: string, dirs: string[]): RootListing {
+  const ok = dirs.filter((d) => insideRoot(rootPath, path.join(rootPath, d)));
+  return { at: Date.now(), dirs: ok, keys: new Map(ok.map((d) => [d, folderKey(d)])) };
+}
+
+function refreshListing(rootPath: string, hit: RootListing) {
+  if (hit.refreshing) return;
+  hit.refreshing = true;
+  fs.promises
+    .readdir(rootPath, { withFileTypes: true })
+    .then((entries) => rootListings.set(rootPath, makeListing(rootPath, entries.filter((e) => e.isDirectory()).map((e) => e.name))))
+    .catch(() => rootListings.delete(rootPath))
+    .finally(() => {
+      hit.refreshing = false;
+    });
+}
+
+/** For tests: forget the root listings above. */
+export function forgetRootListings() {
+  rootListings.clear();
+}
+
+function rootListing(rootPath: string, cached: boolean): RootListing | null {
   const hit = cached ? rootListings.get(rootPath) : undefined;
-  if (hit && Date.now() - hit.at < LISTING_TTL_MS) return hit.dirs;
-  let dirs: string[];
+  if (hit) {
+    if (Date.now() - hit.at >= LISTING_TTL_MS) refreshListing(rootPath, hit);
+    return hit;
+  }
+  let listing: RootListing;
   try {
-    dirs = fs
-      .readdirSync(rootPath, { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name);
+    listing = makeListing(
+      rootPath,
+      fs
+        .readdirSync(rootPath, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name),
+    );
   } catch {
     rootListings.delete(rootPath);
     return null;
   }
-  rootListings.set(rootPath, { at: Date.now(), dirs });
-  return dirs;
+  rootListings.set(rootPath, listing);
+  return listing;
+}
+
+function folderNames(rootPath: string, cached: boolean): string[] | null {
+  return rootListing(rootPath, cached)?.dirs ?? null;
 }
 
 /**
- * Finds a title's folder in the library roots. `cached` reuses a root listing up to 15 seconds old,
- * for read-only lookups; anything about to change files reads the disk fresh.
+ * Finds a title's folder in the library roots. `cached` uses the root listings above, for
+ * read-only lookups; anything about to change files reads the disk fresh.
  */
 export function locateFolder(ctx: AppContext, row: MonitoredRow, cached = false): { folder: string; rootId: string } | null {
   const expected = expectedFolder(ctx, row);
+  // One stat, always fresh, so a folder Cinemask just made or moved shows at once.
   if (fs.existsSync(expected)) return { folder: expected, rootId: row.rootId ?? 'default' };
   const title = folderKey(row.title);
   if (!title) return null;
   const idTag = new RegExp(`(tmdb(id)?[-= ]?${row.tmdbId})(?!\\d)`, 'i');
+  // TMDB's year and the folder's can be a year apart (a pilot aired the December before, say).
+  const years = row.year ? [row.year, row.year - 1, row.year + 1].map(String) : [];
   let byName: { folder: string; rootId: string } | null = null;
   const roots = listRoots(ctx, row.kind);
   // The title's own root first.
   roots.sort((a, b) => Number(b.id === (row.rootId ?? 'default')) - Number(a.id === (row.rootId ?? 'default')));
   for (const r of roots) {
-    const names = folderNames(r.path, cached);
-    if (!names) continue;
-    for (const name of names) {
-      const folder = path.join(r.path, name);
-      if (!insideRoot(r.path, folder)) continue;
-      if (idTag.test(name)) return { folder, rootId: r.id };
-      const key = folderKey(name);
-      // TMDB's year and the folder's can be a year apart (a pilot aired the December before, say).
-      const years = row.year ? [row.year, row.year - 1, row.year + 1].map(String) : [];
-      if (!byName && (key === title || key.startsWith(`${title} `)) && (!row.year || key === title || key.slice(title.length).split(' ').some((w) => years.includes(w)))) byName = { folder, rootId: r.id };
+    const listing = rootListing(r.path, cached);
+    if (!listing) continue;
+    for (const name of listing.dirs) {
+      if (idTag.test(name)) return { folder: path.join(r.path, name), rootId: r.id };
+      if (byName) continue;
+      const key = listing.keys.get(name)!;
+      if ((key === title || key.startsWith(`${title} `)) && (!row.year || key === title || key.slice(title.length).split(' ').some((w) => years.includes(w)))) byName = { folder: path.join(r.path, name), rootId: r.id };
     }
   }
   return byName;

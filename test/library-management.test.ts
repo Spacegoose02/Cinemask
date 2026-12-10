@@ -135,6 +135,28 @@ describe('file management, calendar and health', () => {
     expect(locateFolder(t.app.ctx, row, true)).toMatchObject({ folder });
   });
 
+  it('never makes a lookup wait on the disk once a root has been listed, and refreshes an old listing in the background', async () => {
+    const row = { id: 0, kind: 'movie', tmdbId: 9999, title: 'Wallace and Gromit', year: 2008, rootId: null, path: null } as Parameters<typeof locateFolder>[1];
+    fs.mkdirSync(movies, { recursive: true });
+    expect(locateFolder(t.app.ctx, row, true)).toBeNull();
+    const folder = path.join(movies, 'Wallace.and.Gromit.2008.1080p.BluRay-GRP');
+    fs.mkdirSync(folder);
+    const readdir = vi.spyOn(fs, 'readdirSync');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      // An old listing still answers straight away, without a blocking read of the share...
+      const other = { ...row, title: 'The Grinch', tmdbId: 360920, year: 2018 };
+      for (let i = 0; i < 20; i++) expect(locateFolder(t.app.ctx, other, true)).toBeNull();
+      expect(readdir).not.toHaveBeenCalled();
+      // ...while one fresh listing is read in the background and used from then on.
+      await vi.waitFor(() => expect(locateFolder(t.app.ctx, row, true)).toMatchObject({ folder }));
+      expect(readdir).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+      readdir.mockRestore();
+    }
+  });
+
   it('lets one person open many titles at once, and never rate-limits the app files', async () => {
     // 20 movie pages in tabs at a few dozen calls each stays well under the limit.
     for (let i = 0; i < 1000; i++) expect((await t.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
