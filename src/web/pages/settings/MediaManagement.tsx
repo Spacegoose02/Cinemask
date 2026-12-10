@@ -212,7 +212,7 @@ export function MediaManagementSettings() {
       <section className="card space-y-4">
         <h2 className="font-semibold">File naming</h2>
         <Toggle label="Rename files" checked={n.values.renameFiles} onChange={(v) => n.set('renameFiles', v)} />
-        <p className="hint">Tokens: {'{Movie Title} {Series Title} {Year} {season:00} {episode:00} {Episode Title} {Quality} {Resolution} {Air Date} {TMDB Id}'}</p>
+        <p className="hint">Tokens: {'{Movie Title} {Series Title} {Year} {season} {season:00} {episode:00} {Episode Title} {Quality} {Resolution} {Air Date} {TMDB Id}'}</p>
         {(
           [
             ['movieFolder', 'Movie folder'],

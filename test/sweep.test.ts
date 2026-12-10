@@ -26,7 +26,7 @@ describe("downloads folder sweep", () => {
   };
   const sql = () => t.app.ctx.dbHandle.sqlite;
   const tvFiles = () => {
-    const season = path.join(media, "tv", "Bluey (2018)", "Season 01");
+    const season = path.join(media, "tv", "Bluey (2018)", "Season 1");
     return fs.existsSync(season) ? fs.readdirSync(season).sort() : [];
   };
 

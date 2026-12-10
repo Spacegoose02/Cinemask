@@ -105,7 +105,7 @@ export function followMovedFolders(ctx: AppContext): number {
   return n;
 }
 
-function assertInside(root: string, target: string) {
+export function assertInside(root: string, target: string) {
   if (!insideRoot(root, target)) throw new Error(`Refusing to touch ${target}: it is outside ${root}`);
 }
 
@@ -240,6 +240,80 @@ export function locateFolder(ctx: AppContext, row: MonitoredRow, cached = false)
     }
   }
   return byName;
+}
+
+/**
+ * Whether a folder name is this title's own folder and nothing else: the title, then only a year
+ * within one of the title's ("CIA (2025)" for a show TMDB dates 2026) and id tags carrying this
+ * title's TMDB id. Stricter than locateFolder's by-name match, which also takes "CIA Declassified
+ * (2025)" or "Paddington.2014.1080p": this one is safe to file new downloads into and to merge.
+ */
+export function isTitleFolder(row: Pick<MonitoredRow, 'title' | 'year' | 'tmdbId'>, name: string): boolean {
+  const title = folderKey(row.title);
+  const key = folderKey(name);
+  if (!title || (key !== title && !key.startsWith(`${title} `))) return false;
+  const rest = key.slice(title.length).split(' ').filter(Boolean);
+  for (let i = 0; i < rest.length; i++) {
+    const w = rest[i]!;
+    const tag = /^(tmdb|tvdb|imdb)(id)?$/.exec(w);
+    if (tag) {
+      const id = rest[i + 1];
+      if (!id || !/^(tt)?\d+$/.test(id)) return false;
+      if (tag[1] === 'tmdb' && Number(id) !== row.tmdbId) return false;
+      i++;
+      continue;
+    }
+    if (/^(19|20)\d{2}$/.test(w) && (!row.year || Math.abs(Number(w) - row.year) <= 1)) continue;
+    return false;
+  }
+  return true;
+}
+
+/** The folders monitored titles have as their own. */
+export const claimedFolders = (ctx: AppContext) =>
+  new Set(ctx.db.select({ path: monitored.path }).from(monitored).where(isNotNull(monitored.path)).all().map((r) => path.resolve(r.path!)));
+
+/**
+ * Every folder in the title's roots that is the title's own (see isTitleFolder): normally one, but
+ * a show whose year TMDB changed can end up in "CIA (2025)" and "CIA (2026)". The folder the current
+ * naming gives comes first, then ones tagged with the TMDB id. Folders another monitored title has
+ * as its own are left out, so two shows of one name a year apart are never mixed up.
+ */
+export function titleFolders(ctx: AppContext, row: MonitoredRow, cached = false, claimed?: Set<string>): { folder: string; rootId: string }[] {
+  const taken = claimed ?? claimedFolders(ctx);
+  const mine = row.path ? path.resolve(row.path) : null;
+  const expected = path.resolve(expectedFolder(ctx, row));
+  const out: { folder: string; rootId: string; rank: number }[] = [];
+  for (const r of listRoots(ctx, row.kind)) {
+    for (const name of folderNames(r.path, cached) ?? []) {
+      const folder = path.join(r.path, name);
+      if (!isTitleFolder(row, name) || !insideRoot(r.path, folder)) continue;
+      if (taken.has(path.resolve(folder)) && path.resolve(folder) !== mine) continue;
+      out.push({ folder, rootId: r.id, rank: path.resolve(folder) === expected ? 0 : /\b(tmdb|tvdb|imdb)/i.test(name) ? 1 : 2 });
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(({ folder, rootId }) => ({ folder, rootId }));
+}
+
+/**
+ * The folder for a season inside a show's folder. One already there for that season ("Season 1",
+ * "Season 01", "S01", "Specials") is used over the template's name, so a season is never split
+ * across two folders because the naming setting pads the number differently from the library.
+ */
+export function seasonDir(showDir: string, rendered: string, season: number): string {
+  const want = path.join(showDir, rendered);
+  if (!rendered || fs.existsSync(want)) return want;
+  try {
+    const hit = fs
+      .readdirSync(showDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && seasonOfFolder(e.name) === season)
+      .map((e) => e.name)
+      .sort()[0];
+    if (hit) return path.join(showDir, hit);
+  } catch {
+    // No show folder yet: the template's name it is.
+  }
+  return want;
 }
 
 /**
