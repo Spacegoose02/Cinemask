@@ -7,7 +7,7 @@ Cinemask ships as one Docker image: `ghcr.io/spacegoose02/cinemask`. It listens 
 | Tag | What it is |
 |---|---|
 | `latest` | The newest release. Use this. |
-| `0.10.0`, `0.10` | A specific release, for pinning. |
+| `0.48.3`, `0.48` | A specific release, for pinning. Every release is listed in the [changelog](../CHANGELOG.md). |
 | `edge` | Built from every commit to `main`. May break. |
 
 Images are built for `linux/amd64` and `linux/arm64`.
@@ -97,6 +97,7 @@ Pull the new image and recreate the container. Cinemask takes a backup automatic
 
 ## Next
 
+- [User guide](guide/README.md): a tour of every page
 - [Reverse proxy examples](reverse-proxy.md)
 - [Single sign-on examples](sso.md)
 - [Home Assistant](home-assistant.md)
