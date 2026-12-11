@@ -47,6 +47,29 @@ describe('library sync', () => {
     expect(lib.items.find((i: { title: string }) => i.title === 'Bluey').resolution).toBe('2160p');
   });
 
+  it('sorts by size on disk from what the server reports, unknown sizes last', async () => {
+    const titles = async (qs: string) => ((await owner.req('GET', `/api/library?sort=size${qs}`)).json().items as { title: string; sizeBytes: number | null }[]).map((i) => [i.title, i.sizeBytes]);
+    // A show adds up its episodes; a file in two parts counts both.
+    expect(await titles('')).toEqual([
+      ['Paddington', 2_000_000_000],
+      ['Bluey', 800_000_000],
+      ['Old Agent Movie', null],
+    ]);
+    expect(await titles('&order=asc')).toEqual([
+      ['Bluey', 800_000_000],
+      ['Paddington', 2_000_000_000],
+      ['Old Agent Movie', null],
+    ]);
+    expect((await owner.req('GET', '/api/library?sort=bogus')).statusCode).toBe(400);
+  });
+
+  it('shows the size on disk on title pages and for each season', async () => {
+    expect((await owner.req('GET', '/api/media/movie/116149')).json().availability.sizeBytes).toBe(2_000_000_000);
+    const s = (await owner.req('GET', '/api/media/show/82728')).json();
+    expect(s.availability.sizeBytes).toBe(800_000_000);
+    expect(s.seasons[0]).toMatchObject({ seasonNumber: 1, sizeBytes: 800_000_000 });
+  });
+
   it('looks up TMDB ids for items only matched by IMDb', async () => {
     const lib = (await owner.req('GET', '/api/library?q=old')).json();
     expect(lib.items[0].tmdbId).toBe(999);
@@ -280,9 +303,12 @@ describe('Plex and Jellyfin together', () => {
     expect(t.librarySync.status.results.jellyfin).toEqual({ ok: true, movies: 1, shows: 1, episodes: 1 });
     const lib = (await owner.req('GET', '/api/library?q=paddington')).json();
     expect(lib.total).toBe(1);
-    expect(lib.items[0]).toMatchObject({ resolution: '2160p', servers: expect.arrayContaining(['plex', 'jellyfin']) });
+    // The same file on both servers counts once: the bigger report, not the two added up.
+    expect(lib.items[0]).toMatchObject({ resolution: '2160p', servers: expect.arrayContaining(['plex', 'jellyfin']), sizeBytes: 2_100_000_000 });
     const show = (await owner.req('GET', '/api/media/show/82728')).json();
     expect(show.availability.status).toBe('on_server');
+    // Plex has episodes 1 and 2, Jellyfin episode 3: the season adds up all three.
+    expect(show.seasons[0].sizeBytes).toBe(1_200_000_000);
     const jfCall = fn.mock.calls.find(([u]) => String(u).startsWith(JELLYFIN));
     expect(String(jfCall![0])).not.toContain('jf-key');
   });
@@ -315,7 +341,8 @@ describe('BingeBandit', () => {
     await t.librarySync.run();
     expect(t.librarySync.status.results.bingebandit).toEqual({ ok: true, movies: 1, shows: 1, episodes: 2 });
     const movie = (await owner.req('GET', '/api/media/movie/116149')).json();
-    expect(movie.availability).toMatchObject({ status: 'on_server', resolution: '1080p', servers: ['bingebandit'] });
+    // Older BingeBandit: the size comes from the title's own page.
+    expect(movie.availability).toMatchObject({ status: 'on_server', resolution: '1080p', servers: ['bingebandit'], sizeBytes: 1_400_000_000 });
     expect(movie.watch).toMatchObject({ viewCount: 1, lastViewedAt: 1720000000 * 1000 });
     const rows = t.app.ctx.dbHandle.sqlite.prepare("select external_key, library, labels, added_at from library_items where server = 'bingebandit' order by external_key").all();
     expect(rows).toEqual([

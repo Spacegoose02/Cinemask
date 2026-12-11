@@ -5,6 +5,7 @@ import { audit } from '../audit/log.js';
 import { downloads, libraryEpisodes, libraryItems, matchOverrides, media, MEDIA_KINDS, monitored, monitoredEpisodes, type MediaKind } from '../db/schema.js';
 import { rootOf } from '../arr/roots.js';
 import { bestResolution, IntegrationError } from '../integrations/http.js';
+import { sumSizes } from '../integrations/mediaserver.js';
 import type { AppContext } from '../context.js';
 import type { TmdbPersonCredit, TmdbSearchResult } from '../integrations/tmdb.js';
 import { fuzzyFilter, normalize, relaxedQueries } from './fuzzy.js';
@@ -119,7 +120,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
         library: z.string().trim().min(1).max(200).optional(),
         unmatched: z.enum(['true', '1']).optional(),
         status: z.enum(['complete', 'missing', 'recent']).optional(),
-        sort: z.enum(['title', 'year', 'added', 'release', 'rating']).default('added'),
+        sort: z.enum(['title', 'year', 'added', 'release', 'rating', 'size']).default('added'),
         order: z.enum(['asc', 'desc']).optional(),
         page: z.coerce.number().int().min(1).default(1),
         pageSize: z.coerce.number().int().min(1).max(200).default(60),
@@ -147,7 +148,11 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
       added: sql`max(${libraryItems.addedAt})`,
       release: media.releaseDate,
       rating: media.rating,
+      // The same files on Plex and Jellyfin count once: the bigger copy, not both added up.
+      size: sql`max(${libraryItems.sizeBytes})`,
     }[q.sort];
+    // Titles whose size the server didn't report go last either way.
+    const nullsLast = q.sort === 'size' ? [sql`max(${libraryItems.sizeBytes}) IS NULL`] : [];
     // One row per title even when it's on both Plex and Jellyfin.
     const groupKey = sql`coalesce(${libraryItems.kind} || ':' || ${libraryItems.tmdbId}, ${libraryItems.server} || ':' || ${libraryItems.externalKey})`;
     const rows = ctx.db
@@ -165,13 +170,14 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
         viewCount: sql<number | null>`sum(${libraryItems.viewCount})`,
         lastViewedAt: sql<number | null>`max(${libraryItems.lastViewedAt})`,
         itemIds: sql<string>`group_concat(${libraryItems.id})`,
+        sizeBytes: sql<number | null>`max(${libraryItems.sizeBytes})`,
       })
       .from(libraryItems)
       .leftJoin(media, eq(media.id, libraryItems.mediaId))
       .where(where)
       .groupBy(groupKey)
       .having(having)
-      .orderBy(o(sortCol), asc(libraryItems.title))
+      .orderBy(...nullsLast, o(sortCol), asc(libraryItems.title))
       .limit(q.pageSize)
       .offset((q.page - 1) * q.pageSize)
       .all();
@@ -276,7 +282,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
     const row = await upstream(() => refreshMetadata(ctx, kind, tmdbId));
     if (!row) throw new HttpError(404, 'Not found. Set a TMDB API key in Settings → Metadata to look up titles.', 'not_found');
     const availability = availabilityFor(ctx, kind, [{ tmdbId, releaseDate: row.releaseDate }]).get(tmdbId)!;
-    let seasons: { seasonNumber: number; name: string; episodeCount: number; airDate: string | null; onServer: number }[] = [];
+    let seasons: { seasonNumber: number; name: string; episodeCount: number; airDate: string | null; onServer: number; sizeBytes: number | null }[] = [];
     let collection: { id: number; name: string } | null = null;
     // The main cast, for the row of faces on the page.
     let cast: { id: number; name: string; character: string; profilePath: string | null; episodes?: number }[] = [];
@@ -294,6 +300,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
         episodeCount: s.episode_count,
         airDate: s.air_date,
         onServer: [...eps.keys()].filter((k) => k.startsWith(`${s.season_number}:`)).length,
+        sizeBytes: sumSizes([...eps].filter(([k]) => k.startsWith(`${s.season_number}:`)).map(([, e]) => e.sizeBytes)),
       }));
       const airedTotal = show.seasons.filter((s) => s.season_number > 0 && s.air_date && s.air_date <= localDay()).reduce((n, s) => n + s.episode_count, 0);
       cast = (show.aggregate_credits?.cast ?? [])

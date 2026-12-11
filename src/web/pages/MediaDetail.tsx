@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { StatusBadge, TrailerModal } from '../components/media';
 import { Alert } from '../components/ui';
-import { api, localDay } from '../lib/api';
+import { api, formatBytes, localDay } from '../lib/api';
 import { initials, poster, serverName, type AvailabilityInfo, type MediaKind } from '../lib/media';
 import { t } from '../lib/i18n';
 
@@ -30,7 +30,7 @@ export interface MediaDetail {
   imdbId: string | null;
   released: boolean;
   availability: AvailabilityInfo;
-  seasons: { seasonNumber: number; name: string; episodeCount: number; airDate: string | null; onServer: number }[];
+  seasons: { seasonNumber: number; name: string; episodeCount: number; airDate: string | null; onServer: number; sizeBytes: number | null }[];
   collection: { id: number; name: string } | null;
   /** Main cast from TMDB, in billing order. */
   cast: { id: number; name: string; character: string; profilePath: string | null; episodes?: number }[];
@@ -55,6 +55,7 @@ function SeasonRow({ tmdbId, season }: { tmdbId: number; season: MediaDetail['se
         <span className="font-medium">{season.name}</span>
         <span className={`text-sm ${complete ? 'text-success' : 'text-muted'}`}>
           {season.onServer} / {season.episodeCount} on server
+          {season.sizeBytes ? <span className="text-muted"> · {formatBytes(season.sizeBytes)}</span> : null}
         </span>
       </button>
       {open && (
@@ -184,6 +185,7 @@ export function MediaDetailPage({
               ))}
               {m.watch && <Fact label={t('Watched')}>{watchText(m.kind, m.watch)}</Fact>}
               <Fact label={t('On')}>{m.availability.servers.map(serverName).join(', ')}</Fact>
+              {m.availability.sizeBytes ? <Fact label={t('Size on disk')}>{formatBytes(m.availability.sizeBytes)}</Fact> : null}
             </dl>
           </div>
         </div>
