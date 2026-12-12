@@ -191,6 +191,53 @@ describe('problem reports', () => {
     expect((await kid.req('POST', '/api/issues', { kind: 'movie', tmdbId: 116149, type: 'audio', season: 1 })).statusCode).toBe(400);
   });
 
+  it('managers mark a file broken: it shows in Problems, another copy is grabbed and replaces it', async () => {
+    await downloadPaddington();
+    const m = (await owner.req('GET', '/api/monitored/lookup/movie/116149')).json().monitored;
+    // Managers only, and only a file that's there.
+    expect((await kid.req('POST', `/api/monitored/${m.id}/broken`, {})).statusCode).toBe(403);
+    expect((await owner.req('POST', `/api/monitored/${m.id}/broken`, { season: 1, episode: 1 })).statusCode).toBe(400);
+
+    const r = (await owner.req('POST', `/api/monitored/${m.id}/broken`, {})).json();
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('grabbed a different one') });
+    await vi.waitFor(() => expect(added).toHaveLength(2));
+    expect(t.app.ctx.dbHandle.sqlite.prepare('SELECT release_title FROM blocklist').all()).toEqual([{ release_title: 'Paddington.2014.1080p.BluRay.x264-SPARKS' }]);
+    const open = (await owner.req('GET', '/api/issues')).json();
+    expect(open).toEqual([expect.objectContaining({ id: r.issueId, type: 'playback', message: 'Marked as broken', status: 'fixing' })]);
+    expect(t.app.ctx.dbHandle.sqlite.prepare("SELECT action FROM audit_log WHERE action = 'monitored.marked_broken'").all()).toHaveLength(1);
+
+    // Marking it again joins the same report instead of making another.
+    await owner.req('POST', `/api/monitored/${m.id}/broken`, {});
+    expect((await owner.req('GET', '/api/issues')).json()).toHaveLength(1);
+
+    await finish('mm-2', 'Paddington.2014.1080p.WEB-DL.DDP5.1-OTHER');
+    expect(t.app.ctx.dbHandle.sqlite.prepare('SELECT file_release FROM monitored').get()).toEqual({ file_release: 'Paddington.2014.1080p.WEB-DL.DDP5.1-OTHER' });
+    expect((await owner.req('GET', '/api/issues?status=resolved')).json()).toEqual([expect.objectContaining({ id: r.issueId, resolution: expect.stringContaining('Replaced with a different copy') })]);
+  });
+
+  it('a file ffprobe cannot read is recorded as broken, not left as not read yet', async () => {
+    await downloadPaddington();
+    const m = (await owner.req('GET', '/api/monitored/lookup/movie/116149')).json().monitored;
+    const read = async () => (await owner.req('GET', `/api/monitored/${m.id}/details`)).json().files[0].info;
+    const was = process.env.FFPROBE_PATH;
+    try {
+      // No ffprobe: nothing can be said, so it's tried again later.
+      process.env.FFPROBE_PATH = path.join(dl, 'no-ffprobe-here');
+      t.app.ctx.dbHandle.sqlite.prepare('UPDATE monitored SET file_info = NULL').run();
+      await owner.req('POST', `/api/monitored/${m.id}/probe`, {});
+      expect(await read()).toBeNull();
+      // ffprobe fails on the file: it's broken.
+      const fail = path.join(dl, 'fake-ffprobe.sh');
+      fs.writeFileSync(fail, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      process.env.FFPROBE_PATH = fail;
+      await owner.req('POST', `/api/monitored/${m.id}/probe`, {});
+      expect(await read()).toMatchObject({ unreadable: true, problems: [expect.stringContaining("Couldn't be read")] });
+    } finally {
+      if (was === undefined) delete process.env.FFPROBE_PATH;
+      else process.env.FFPROBE_PATH = was;
+    }
+  });
+
   it('people withdraw only their own open reports', async () => {
     const r = (await kid.req('POST', '/api/issues', { kind: 'movie', tmdbId: 116149, type: 'playback' })).json();
     expect((await sib.req('DELETE', `/api/issues/${r.id}`)).statusCode).toBe(403);

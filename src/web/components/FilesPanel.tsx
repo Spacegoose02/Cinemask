@@ -331,6 +331,8 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
       .then(() => Promise.all([qc.invalidateQueries({ queryKey: ['lookup', m.kind, m.tmdbId] }), qc.invalidateQueries({ queryKey: ['files', mon.id] }), qc.invalidateQueries({ queryKey: ['file-details', mon.id] })]))
       .catch(() => undefined);
   }, [played.data, mon, openSeason, m.kind, m.tmdbId, qc]);
+  // Open problem reports, so a reported episode (or movie) says so next to its file.
+  const reports = useQuery({ queryKey: ['title-issues', m.kind, m.tmdbId], queryFn: () => api<{ id: number; label: string; season: number | null; episode: number | null; status: string }[]>(`/api/issues/title/${m.kind}/${m.tmdbId}`), enabled: Boolean(mon) });
   const navigate = useNavigate();
   if (!isManager) return <>{standard}</>;
   if (!mon)
@@ -371,6 +373,31 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
     } catch (e) {
       setRowMsg({ key, kind: 'error', text: (e as Error).message });
     }
+  };
+  // "Mark broken": blocklists the copy on disk and grabs another, which replaces it once it's imported.
+  const markBroken = async (key: string, body: { season?: number; episode?: number }, label: string) => {
+    if (!confirm(`Mark ${label} as broken? Its copy is blocklisted and a different one is downloaded to replace it.`)) return;
+    setRowMsg({ key, kind: 'info', text: 'Finding a different copy…' });
+    try {
+      const r = await api<{ ok: boolean; message: string }>(`/api/monitored/${mon.id}/broken`, { body });
+      setRowMsg({ key, kind: r.ok ? 'success' : 'info', text: r.message });
+      await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['title-issues', m.kind, m.tmdbId] }), qc.invalidateQueries({ queryKey: ['issues'] }), qc.invalidateQueries({ queryKey: ['issue-count'] })]);
+    } catch (e) {
+      setRowMsg({ key, kind: 'error', text: (e as Error).message });
+    }
+  };
+  /** The open reports covering a movie, or one episode (reports on its whole season or show included). */
+  const reportsFor = (season?: number, episode?: number) =>
+    (reports.data ?? []).filter((r) => season === undefined || ((r.season === null || r.season === season) && (r.episode === null || r.episode === episode)));
+  const reportLine = (season?: number, episode?: number) => {
+    const open = reportsFor(season, episode);
+    if (!open.length) return null;
+    const fixing = open.every((r) => r.status === 'fixing');
+    return (
+      <span className={`block text-xs ${fixing ? 'text-accent' : 'text-danger'}`}>
+        {fixing ? 'Being replaced with a different copy' : `Reported: ${[...new Set(open.map((r) => r.label))].join(', ')}`}
+      </span>
+    );
   };
   const rowAlert = (key: string) =>
     rowMsg?.key === key && (
@@ -476,10 +503,17 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
                 {mon.fileQuality} {fileFor(mon.filePath)?.size != null && `· ${formatBytes(fileFor(mon.filePath)!.size!)}`}
                 {fileFor(mon.filePath)?.exists === false && <span className="text-danger"> · missing on disk</span>}
               </div>
+              {reportLine()}
             </div>
-            <button className="btn-secondary" onClick={() => setDeleting({ scope: 'movie', label: base(mon.filePath!)! })}>
-              Delete file
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-secondary" title="Blocklists this copy and downloads a different one to replace it" onClick={() => void markBroken('movie', {}, mon.title)}>
+                Mark broken
+              </button>
+              <button className="btn-secondary" onClick={() => setDeleting({ scope: 'movie', label: base(mon.filePath!)! })}>
+                Delete file
+              </button>
+            </div>
+            {rowMsg?.key === 'movie' && <div className="w-full">{rowAlert('movie')}</div>}
           </div>
         ) : (
           <p className="text-sm text-muted">No file yet. If it's already on disk, use Rescan folder.</p>
@@ -579,6 +613,7 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
                                   <FileInfoLines info={d.info} />
                                 </span>
                               )}
+                              {reportLine(s, e.episode)}
                               {dl && (!e.filePath || ACTIVE(dl)) && (
                                 <span className="block text-xs">
                                   <DownloadStatus a={dl} />
@@ -593,6 +628,11 @@ export function FilesPanel({ m, standard }: { m: MediaDetail; standard?: ReactNo
                             <button className="btn-secondary px-2 py-1 text-xs" onClick={() => setManual({ season: s, episode: e.episode })}>
                               Manual
                             </button>
+                            {e.filePath && (
+                              <button className="btn-secondary px-2 py-1 text-xs" title="Blocklists this copy and downloads a different one to replace it" onClick={() => void markBroken(`s${s}e${e.episode}`, { season: s, episode: e.episode }, `S${pad(s)}E${pad(e.episode)}`)}>
+                                Mark broken
+                              </button>
+                            )}
                             {e.filePath && (
                               <button className="btn-secondary px-2 py-1 text-xs" onClick={() => setDeleting({ scope: 'episode', season: s, episode: e.episode, label: `S${pad(s)}E${pad(e.episode)}` })}>
                                 Delete

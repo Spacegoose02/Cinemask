@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
-import { blocklist, issues, monitored, monitoredEpisodes, type IssueType } from '../db/schema.js';
+import { blocklist, issues, media, monitored, monitoredEpisodes, type IssueType } from '../db/schema.js';
 import { notify } from '../notify/service.js';
 import { explainedSearch } from '../arr/search.js';
 import { fetchSubtitles } from '../files/subtitles.js';
@@ -93,6 +93,48 @@ export async function fixIssue(ctx: AppContext, issue: Issue, action: 'replace' 
   if (!r.grabbed) return { ok: false, message: `${releases.length ? 'Blocklisted the copy that was there. ' : ''}${r.message}` };
   ctx.db.update(issues).set({ status: 'fixing', resolution: 'Downloading a different copy', resolvedByName: by, updatedAt: Date.now() }).where(eq(issues.id, issue.id)).run();
   return { ok: true, message: `${releases.length ? 'Blocklisted the copy that was there and grabbed' : 'Grabbed'} a different one. The report is marked fixed once it's imported.` };
+}
+
+/**
+ * "Mark as broken" on a file: joins the open report for exactly that movie or episode (or makes one,
+ * so it shows in Problems), blocklists the copy that's there and grabs another. The new copy
+ * replaces the broken file when it's imported, and the report is marked fixed then.
+ */
+export async function markBroken(
+  ctx: AppContext,
+  row: typeof monitored.$inferSelect,
+  scope: { season: number | null; episode: number | null },
+  by: { id: number; name: string },
+): Promise<FixResult & { issueId: number }> {
+  const replaceable = openIssuesFor(ctx, row.kind, row.tmdbId).filter((i) => FIXES[i.type].includes('replace'));
+  let issue = replaceable.find((i) => i.season === scope.season && i.episode === scope.episode);
+  if (!issue) {
+    const now = Date.now();
+    const meta = ctx.db.select().from(media).where(and(eq(media.kind, row.kind), eq(media.tmdbId, row.tmdbId))).get();
+    issue = ctx.db
+      .insert(issues)
+      .values({
+        kind: row.kind,
+        tmdbId: row.tmdbId,
+        title: row.title,
+        year: row.year,
+        posterPath: meta?.posterOverride ?? meta?.posterPath ?? null,
+        season: scope.season,
+        episode: scope.episode,
+        type: 'playback',
+        message: 'Marked as broken',
+        status: 'open',
+        reportedBy: by.id,
+        reportedByName: by.name,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+      .get();
+    ctx.live.publish({ topic: 'issues', access: 'user' });
+  }
+  const r = await fixIssue(ctx, issue, 'replace', by.name);
+  return { ...r, message: r.ok ? r.message : `${r.message} It stays in Problems until a different copy is found.`, issueId: issue.id };
 }
 
 /** Open reports for a title, for its page. */
