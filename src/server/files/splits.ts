@@ -140,10 +140,12 @@ function splitOf(
 }
 
 /** Every monitored title in more than one folder, or with a season in more than one folder. Nothing is touched. */
-export function findFolderSplits(ctx: AppContext): FolderSplit[] {
+export async function findFolderSplits(ctx: AppContext): Promise<FolderSplit[]> {
   const claimed = claimedFolders(ctx);
   const out: FolderSplit[] = [];
   for (const row of ctx.db.select().from(monitored).all()) {
+    // A whole-library pass: one title at a time, letting other requests in between.
+    await new Promise<void>((r) => setImmediate(r));
     try {
       const s = splitOf(ctx, row, claimed);
       if (s) out.push(s);

@@ -61,6 +61,7 @@ import { SettingsStore } from './settings/store.js';
 import { userRoutes } from './users/routes.js';
 import { LiveBus } from './live/bus.js';
 import { registerLive } from './live/routes.js';
+import { StallWatch } from './lib/stall.js';
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -99,6 +100,17 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   ctx.settings = new SettingsStore(() => ctx.db, () => ctx.secretKey);
   seedProfiles(ctx);
   app.decorate('ctx', ctx);
+
+  // A freeze (something slow done synchronously) is logged with the requests and jobs running then.
+  ctx.stall = new StallWatch((s) => app.log.warn({ blockedMs: s.blockedMs, during: s.during }, `The server was frozen for ${(s.blockedMs / 1000).toFixed(1)} s; nothing else could run. Running then: ${s.during.map((d) => `${d.what} (${(d.ms / 1000).toFixed(1)} s)`).join(', ') || 'nothing tracked'}`));
+  ctx.stall.start();
+  app.addHook('onRequest', async (req) => {
+    (req as { stallDone?: () => void }).stallDone = ctx.stall!.begin(`${req.method} ${req.url.split('?')[0]}`);
+  });
+  app.addHook('onResponse', async (req) => {
+    (req as { stallDone?: () => void }).stallDone?.();
+  });
+  app.addHook('onClose', async () => ctx.stall!.stop());
 
   const backups = new BackupService(ctx);
   const librarySync = new LibrarySync(ctx);

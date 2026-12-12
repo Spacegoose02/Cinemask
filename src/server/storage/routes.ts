@@ -16,7 +16,7 @@ export async function storageRoutes(app: FastifyInstance) {
 
   app.get('/api/storage', { config: { access: 'manager' } }, async (req) => {
     const { fresh } = parse(z.object({ fresh: z.coerce.boolean().default(false) }), req.query);
-    const titles = titleSizes(ctx, fresh);
+    const titles = await titleSizes(ctx, fresh);
     const bin = recycled(ctx);
     return {
       disks: diskUse(ctx),

@@ -125,6 +125,7 @@ export class Scheduler {
     return async () => {
       if (this.busy.has(name)) return;
       this.busy.add(name);
+      const done = this.app.ctx.stall?.begin(`job ${name}`);
       try {
         const before = this.dbChanges();
         const result = await fn();
@@ -137,6 +138,7 @@ export class Scheduler {
       } catch (err) {
         this.app.log.error({ err }, `Job ${name} failed`);
       } finally {
+        done?.();
         this.busy.delete(name);
       }
     };

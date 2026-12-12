@@ -6,6 +6,7 @@ import { listRoots } from '../arr/roots.js';
 import { audit } from '../audit/log.js';
 import { deleteFolder } from '../files/service.js';
 import { emptyOldRecycled } from '../files/recycle.js';
+import { fileSizes } from '../lib/fsasync.js';
 
 /**
  * The storage manager: how full each media folder's disk is, which titles take the most room,
@@ -17,14 +18,6 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const rootPaths = (ctx: AppContext) => [...new Set(listRoots(ctx).map((r) => r.path).filter(Boolean))];
 
-function fileSize(p: string | null): number {
-  if (!p) return 0;
-  try {
-    return fs.statSync(p).size;
-  } catch {
-    return 0;
-  }
-}
 
 export interface TitleUse {
   id: number;
@@ -41,10 +34,22 @@ export interface TitleUse {
 }
 
 let cache: { at: number; titles: TitleUse[] } | null = null;
+let working: Promise<TitleUse[]> | null = null;
 
-/** Every monitored title with files, and how much room they take. Cached for a few minutes. */
-export function titleSizes(ctx: AppContext, fresh = false): TitleUse[] {
-  if (!fresh && cache && Date.now() - cache.at < 5 * 60 * 1000) return cache.titles;
+/**
+ * Every monitored title with files, and how much room they take. Cached for a few minutes. Every
+ * movie and episode file is looked at, thousands on a big library and over a network share, so the
+ * files are read in the background (see fileSizes) and two callers at once share one pass.
+ */
+export function titleSizes(ctx: AppContext, fresh = false): Promise<TitleUse[]> {
+  if (!fresh && cache && Date.now() - cache.at < 5 * 60 * 1000) return Promise.resolve(cache.titles);
+  working ??= measure(ctx).finally(() => {
+    working = null;
+  });
+  return working;
+}
+
+async function measure(ctx: AppContext): Promise<TitleUse[]> {
   const rows = ctx.db.select().from(monitored).all();
   const posters = new Map(ctx.db.select({ kind: media.kind, tmdbId: media.tmdbId, poster: media.posterPath, override: media.posterOverride }).from(media).all().map((m) => [`${m.kind}:${m.tmdbId}`, m.override ?? m.poster]));
   const episodeFiles = new Map<number, Set<string>>();
@@ -60,9 +65,11 @@ export function titleSizes(ctx: AppContext, fresh = false): TitleUse[] {
     if (i.l !== null) w.l = Math.max(w.l ?? 0, i.l);
     watched.set(k, w);
   }
+  const filesOf = (r: (typeof rows)[number]) => (r.kind === 'movie' ? (r.filePath ? [r.filePath] : []) : [...(episodeFiles.get(r.id) ?? [])]);
+  const sizes = await fileSizes(rows.flatMap(filesOf));
   const titles = rows
     .map((r): TitleUse => {
-      const files = r.kind === 'movie' ? [r.filePath] : [...(episodeFiles.get(r.id) ?? [])];
+      const files = filesOf(r);
       const w = watched.get(`${r.kind}:${r.tmdbId}`);
       return {
         id: r.id,
@@ -71,7 +78,7 @@ export function titleSizes(ctx: AppContext, fresh = false): TitleUse[] {
         title: r.title,
         year: r.year,
         posterPath: posters.get(`${r.kind}:${r.tmdbId}`) ?? null,
-        size: files.reduce((n, f) => n + fileSize(f), 0),
+        size: files.reduce((n, f) => n + (sizes.get(f) ?? 0), 0),
         keep: r.keep,
         addedAt: r.addedAt,
         viewCount: w?.v ?? null,
@@ -92,7 +99,7 @@ export interface Suggestion extends TitleUse {
 }
 
 /** Titles worth removing to free up room, biggest first. */
-export function suggestions(ctx: AppContext, titles = titleSizes(ctx)): Suggestion[] {
+export function suggestions(ctx: AppContext, titles: TitleUse[]): Suggestion[] {
   const s = ctx.settings.get('storage');
   const now = Date.now();
   const wanted = new Set(
@@ -180,13 +187,13 @@ export function freeUp(ctx: AppContext, ids: number[], by: string, reason: strin
 }
 
 /** Nightly: empties the old part of the recycle bin, and applies the delete rules when they're on. */
-export function storageJob(ctx: AppContext): { purged: number; removed: number } {
+export async function storageJob(ctx: AppContext): Promise<{ purged: number; removed: number }> {
   const purged = emptyOldRecycled(ctx, rootPaths(ctx));
   const s = ctx.settings.get('storage');
   let removed = 0;
   // Only with the recycle bin on, so an automatic delete can always be undone.
   if (s.autoDelete && s.recycleBin) {
-    const picks = suggestions(ctx, titleSizes(ctx, true));
+    const picks = suggestions(ctx, await titleSizes(ctx, true));
     if (picks.length) {
       const r = freeUp(ctx, picks.map((p) => p.id), 'Delete rules', 'Delete rules (Settings → Storage)');
       removed = r.removed;

@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- **Library pages that look through every title no longer freeze Cinemask.** Finding titles split over two folders (Library → Duplicates) compared every title with every library folder name, about 14 ms per title with a few thousand folders, all in one go: tens of seconds with a large library, during which no page could load. Folder names are now matched from a prepared list (about 1 ms per title), and this check, the duplicate finder and the Storage page's size totals go through the library one title at a time and read file sizes in the background, so the app keeps answering while they run.
+
+### Added
+- **Freezes are logged with their cause.** If anything holds the server up for more than a second, the log says how long and which requests and background jobs were running then, so a freeze can be traced from the container log.
+
 ## [0.49.0] - 2026-12-11
 
 ### Added

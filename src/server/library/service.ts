@@ -325,6 +325,7 @@ export class LibrarySync {
   async run(): Promise<SyncStatus> {
     if (this.status.running) return this.status;
     this.status.running = true;
+    const done = this.ctx.stall?.begin('library sync');
     try {
       for (const { server, client } of mediaServers(this.ctx)) {
         try {
@@ -351,6 +352,7 @@ export class LibrarySync {
       followMovedFolders(this.ctx);
       return this.status;
     } finally {
+      done?.();
       this.status.running = false;
       // New titles, and requests that became available, show up in open tabs without a refresh.
       this.ctx.live.publish({ topic: 'library', access: 'user' });

@@ -173,7 +173,7 @@ describe('storage manager', () => {
     await owner.req('PUT', '/api/settings/storage', { recycleBin: false, autoDelete: true });
     const m = addMovie('Unwatched', 2);
     watched(2, 0, null);
-    expect(storageJob(t.app.ctx).removed).toBe(0);
+    expect((await storageJob(t.app.ctx)).removed).toBe(0);
     await owner.req('POST', `/api/monitored/${m.id}/delete-files`, { scope: 'movie' });
     expect(t.app.ctx.db.select().from(recycleBin).all()).toHaveLength(0);
     expect(fs.existsSync(m.filePath!)).toBe(false);
@@ -181,7 +181,7 @@ describe('storage manager', () => {
     await owner.req('PUT', '/api/settings/storage', { recycleBin: true, autoDelete: true });
     const n = addMovie('Unwatched Too', 5);
     watched(5, 0, null);
-    expect(storageJob(t.app.ctx).removed).toBe(1);
+    expect((await storageJob(t.app.ctx)).removed).toBe(1);
     expect(t.app.ctx.db.select().from(recycleBin).all().map((r) => r.title)).toEqual(['Unwatched Too']);
     expect(fs.existsSync(n.filePath!)).toBe(false);
   });

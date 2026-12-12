@@ -248,10 +248,6 @@ function rootListing(rootPath: string, cached: boolean): RootListing | null {
   return listing;
 }
 
-function folderNames(rootPath: string, cached: boolean): string[] | null {
-  return rootListing(rootPath, cached)?.dirs ?? null;
-}
-
 /**
  * Finds a title's folder in the library roots. `cached` uses the root listings above, for
  * read-only lookups; anything about to change files reads the disk fresh.
@@ -288,9 +284,7 @@ export function locateFolder(ctx: AppContext, row: MonitoredRow, cached = false)
  * title's TMDB id. Stricter than locateFolder's by-name match, which also takes "CIA Declassified
  * (2025)" or "Paddington.2014.1080p": this one is safe to file new downloads into and to merge.
  */
-export function isTitleFolder(row: Pick<MonitoredRow, 'title' | 'year' | 'tmdbId'>, name: string): boolean {
-  const title = folderKey(row.title);
-  const key = folderKey(name);
+export function isTitleFolder(row: Pick<MonitoredRow, 'title' | 'year' | 'tmdbId'>, name: string, key = folderKey(name), title = folderKey(row.title)): boolean {
   if (!title || (key !== title && !key.startsWith(`${title} `))) return false;
   const rest = key.slice(title.length).split(' ').filter(Boolean);
   for (let i = 0; i < rest.length; i++) {
@@ -324,10 +318,15 @@ export function titleFolders(ctx: AppContext, row: MonitoredRow, cached = false,
   const mine = row.path ? path.resolve(row.path) : null;
   const expected = path.resolve(expectedFolder(ctx, row));
   const out: { folder: string; rootId: string; rank: number }[] = [];
+  const title = folderKey(row.title);
   for (const r of listRoots(ctx, row.kind)) {
-    for (const name of folderNames(r.path, cached) ?? []) {
+    const listing = rootListing(r.path, cached);
+    if (!listing) continue;
+    for (const name of listing.dirs) {
+      // Match keys were worked out with the listing: a check per folder is a string comparison.
+      const key = listing.keys.get(name)!;
+      if (!key.startsWith(title) || !isTitleFolder(row, name, key, title)) continue;
       const folder = path.join(r.path, name);
-      if (!isTitleFolder(row, name) || !insideRoot(r.path, folder)) continue;
       if (taken.has(path.resolve(folder)) && path.resolve(folder) !== mine) continue;
       out.push({ folder, rootId: r.id, rank: path.resolve(folder) === expected ? 0 : /\b(tmdb|tvdb|imdb)/i.test(name) ? 1 : 2 });
     }
