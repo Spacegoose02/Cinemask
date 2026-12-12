@@ -45,7 +45,9 @@ export async function fileRoutes(app: FastifyInstance) {
   app.post('/api/duplicates/delete', { config: { access: 'manager' } }, async (req) => {
     const body = parse(z.object({ monitoredId: z.number().int().positive(), path: z.string().min(1).max(4000) }), req.body);
     const row = getRow(body.monitoredId);
-    const result = safely(() => deleteDuplicate(ctx, row.id, body.path));
+    const result = await deleteDuplicate(ctx, row.id, body.path).catch((err: Error) => {
+      throw badRequest(err.message);
+    });
     audit(ctx.db, req, 'files.duplicate_deleted', { target: row.title, details: { path: body.path, freed: result.freed } });
     void refreshMediaServers(ctx);
     return result;
