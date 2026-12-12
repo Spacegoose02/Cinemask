@@ -19,6 +19,7 @@ import { wrappedRoutes } from './fun/wrapped.js';
 import { homeRoutes } from './home/routes.js';
 import { listRoutes } from './lists/routes.js';
 import { posterRoutes } from './posters/routes.js';
+import { metadataRoutes } from './metadata/routes.js';
 import { trailerRoutes } from './trailers/routes.js';
 import { importRoutes } from './imports/routes.js';
 import { youtubeRoutes } from './youtube/routes.js';
@@ -171,6 +172,7 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   await app.register(backupRoutes, { backups, nextRun: () => scheduler.nextBackup() });
   await app.register(integrationRoutes);
   await app.register(libraryRoutes, { sync: librarySync });
+  await app.register(metadataRoutes);
   await app.register(arrRoutes);
   await app.register(fileRoutes);
   await app.register(calendarRoutes);

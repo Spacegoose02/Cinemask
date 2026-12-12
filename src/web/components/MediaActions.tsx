@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { t } from '../lib/i18n';
 import type { MediaDetail } from '../pages/MediaDetail';
 import { PosterPicker, useCreateSeriesCollection } from './Extras';
+import { MetadataEditor } from './MetadataEditor';
 import { Modal } from './Modal';
 import { Alert } from './ui';
 import { ReportProblem } from './ReportProblem';
@@ -535,6 +536,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
   const streaming = useQuery({ queryKey: ['streaming', m.kind, m.tmdbId], queryFn: () => api<{ mode: string; hit: StreamingHit | null }>(`/api/requests/streaming/${m.kind}/${m.tmdbId}`), staleTime: 60 * 60 * 1000 });
   const [manual, setManual] = useState(false);
   const [posters, setPosters] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [folderSize, setFolderSize] = useState(false);
   const [moving, setMoving] = useState(false);
   const rootQuery = useRootFolders(isManager);
@@ -676,9 +678,14 @@ export function MediaActions({ m }: { m: MediaDetail }) {
         </button>
       )}
       {isManager && (
-        <button className="btn-secondary" onClick={() => setPosters(true)}>
-          Change poster
-        </button>
+        <>
+          <button className="btn-secondary" onClick={() => setPosters(true)}>
+            Change poster
+          </button>
+          <button className="btn-secondary" title={t('Write your own summary or set a backdrop, kept through metadata refreshes')} onClick={() => setEditing(true)}>
+            {t('Edit details')}
+          </button>
+        </>
       )}
       {isManager && <WatchmaskButtons m={m} />}
       {isManager && m.collection && (
@@ -689,6 +696,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
       {(fullyAvailable || mon) && <ReportProblem m={m} />}
       {msg && msg.text && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {posters && <PosterPicker kind={m.kind} tmdbId={m.tmdbId} onClose={() => setPosters(false)} />}
+      {editing && <MetadataEditor base={`/api/media/${m.kind}/${m.tmdbId}/details`} title={m.title} withPoster={false} onClose={() => setEditing(false)} />}
       {requesting && (
         <Modal title={t('Request {title}', { title: m.title })} onClose={() => setRequesting(false)}>
           {m.kind === 'show' && (

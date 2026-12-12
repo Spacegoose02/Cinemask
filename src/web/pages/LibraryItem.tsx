@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { MatchPicker } from '../components/MatchPicker';
+import { MetadataEditor } from '../components/MetadataEditor';
 import { StatusBadge } from '../components/media';
 import { LoadError } from '../components/ui';
 import { api, formatBytes, hasRole } from '../lib/api';
@@ -18,6 +19,9 @@ interface LibraryItemDetail {
   title: string;
   year: number | null;
   posterPath: string | null;
+  /** Summary and backdrop written in the app (TMDB has none for an unmatched title). */
+  overview: string | null;
+  backdropPath: string | null;
   resolution: string | null;
   itemIds: number[];
   copies: { id: number; server: string; library: string | null; resolution: string | null; addedAt: number | null; viewCount: number | null; lastViewedAt: number | null; labels: string[] }[];
@@ -108,11 +112,13 @@ export function LibraryItemPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [fixing, setFixing] = useState(false);
+  const [editing, setEditing] = useState(false);
   const q = useQuery({ queryKey: ['library', 'item', id], queryFn: () => api<LibraryItemDetail>(`/api/library/items/${id}`), enabled: Number.isInteger(id) && id > 0 });
   const item = q.data;
   // Matched since (by a sync or Fix match elsewhere): the real page has everything.
   if (item?.tmdbId) return <Navigate to={mediaPath(item.kind, item.tmdbId)} replace />;
   const img = poster(item?.posterPath);
+  const backdrop = poster(item?.backdropPath, 'w780');
   const seasons = [...new Set(item?.episodes.map((e) => e.season) ?? [])];
   const plays = item ? Math.max(0, ...item.copies.map((c) => c.viewCount ?? 0)) : 0;
   const lastPlayed = item ? Math.max(0, ...item.copies.map((c) => c.lastViewedAt ?? 0)) : 0;
@@ -126,7 +132,8 @@ export function LibraryItemPage() {
       <LoadError queries={[q]} />
       {item && (
         <>
-          <div className="flex flex-col gap-4 sm:flex-row">
+          <div className={`relative isolate flex flex-col gap-4 overflow-hidden rounded-xl sm:flex-row ${backdrop ? 'border border-border p-5' : ''}`}>
+            {backdrop && <img src={backdrop} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25" />}
             <div className="aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-md border border-border bg-surface-2">
               {img ? <img src={img} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-sm text-muted">{item.title}</div>}
             </div>
@@ -138,14 +145,22 @@ export function LibraryItemPage() {
                 </div>
               </div>
               <StatusBadge status="on_server" resolution={item.resolution} />
+              {item.overview && <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed">{item.overview}</p>}
               <p className="text-sm text-muted">
-                {t('This title has no TMDB match yet, so there is no poster, overview or request page for it.')}
-                {isManager ? ` ${t('Use Fix match to pick the right title.')}` : ` ${t('A manager can fix the match.')}`}
+                {item.overview || item.posterPath
+                  ? t('This title has no TMDB match, so the details here were written in Cinemask.')
+                  : t('This title has no TMDB match yet, so there is no poster, overview or request page for it.')}
+                {isManager ? ` ${t('Use Fix match to pick the right title, or Edit details to write your own.')}` : ` ${t('A manager can fix the match.')}`}
               </p>
               {isManager && (
-                <button className="btn-primary" onClick={() => setFixing(true)}>
-                  {t('Fix match')}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn-primary" onClick={() => setFixing(true)}>
+                    {t('Fix match')}
+                  </button>
+                  <button className="btn-secondary" onClick={() => setEditing(true)}>
+                    {t('Edit details')}
+                  </button>
+                </div>
               )}
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Fact label={t('On')}>{item.copies.map((c) => [serverName(c.server), c.library].filter(Boolean).join(' · ')).join(', ')}</Fact>
@@ -189,6 +204,7 @@ export function LibraryItemPage() {
             </section>
           )}
           {isManager && <ServerFiles id={item.id} />}
+          {editing && <MetadataEditor base={`/api/library/items/${item.id}/details`} title={item.title} onClose={() => setEditing(false)} />}
           {fixing && (
             <MatchPicker
               kind={item.kind}
