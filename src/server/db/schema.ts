@@ -187,6 +187,9 @@ export const media = sqliteTable(
     rating: real('rating'),
     trailerKey: text('trailer_key'),
     posterOverride: text('poster_override'), // poster chosen in the app; pushed to Plex/Jellyfin
+    /** Summary and backdrop written in the app. Shown instead of TMDB's; metadata refreshes leave them alone. */
+    overviewOverride: text('overview_override'),
+    backdropOverride: text('backdrop_override'),
     metadataUpdatedAt: integer('metadata_updated_at'),
     /** Age rating such as "PG-13" or "TV-14"; '' when TMDB has none, null when not looked up yet. */
     certification: text('certification'),
@@ -241,6 +244,23 @@ export const libraryEpisodes = sqliteTable(
     sizeBytes: integer('size_bytes'),
   },
   (t) => [index('library_episodes_item_idx').on(t.libraryItemId, t.season, t.episode)],
+);
+
+/**
+ * Summary and artwork written in the app for a library title with no TMDB match (a YouTube channel
+ * on Plex, home videos). Keyed like match_overrides, so it survives library sync replacing the rows.
+ */
+export const itemMetadata = sqliteTable(
+  'item_metadata',
+  {
+    server: text('server', { enum: SERVERS }).notNull(),
+    externalKey: text('external_key').notNull(),
+    overview: text('overview'),
+    poster: text('poster'),
+    backdrop: text('backdrop'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.server, t.externalKey] })],
 );
 
 /** A title fixed by hand to the right TMDB entry. Library sync applies it every time. */

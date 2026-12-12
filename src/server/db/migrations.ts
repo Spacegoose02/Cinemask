@@ -1158,6 +1158,25 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       ALTER TABLE library_episodes ADD COLUMN size_bytes INTEGER;
     `,
   },
+  {
+    id: 44,
+    name: 'custom summaries and artwork',
+    // For titles TMDB knows nothing useful about (YouTube shows, home videos). Library sync and
+    // metadata refreshes never write these.
+    sql: `
+      ALTER TABLE media ADD COLUMN overview_override TEXT;
+      ALTER TABLE media ADD COLUMN backdrop_override TEXT;
+      CREATE TABLE item_metadata (
+        server TEXT NOT NULL,
+        external_key TEXT NOT NULL,
+        overview TEXT,
+        poster TEXT,
+        backdrop TEXT,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (server, external_key)
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

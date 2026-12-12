@@ -22,7 +22,7 @@ Discover browses everything on TMDB, not just what you have. Filter by genre, ye
 
 Click any poster to open its page: the overview, age rating, release dates (in theaters and streaming), cast, family ratings and whether it's on the server and in what quality. If it's not there, **Request** it. If it streams on a service you have, the page says so. **Plan a movie night** starts a night around this film, and **Report a problem** tells the managers about a bad file or wrong subtitles.
 
-Managers see more buttons here: the quality profile, **Search now**, **Upgrade**, **Manual search**, **Unmonitor**, **Size and more** and **Change poster**.
+Managers see more buttons here: the quality profile, **Search now**, **Upgrade**, **Manual search**, **Unmonitor**, **Size and more**, **Change poster** and **Edit details**, which lets you write your own summary and set a backdrop. Titles with no TMDB match, such as YouTube channels on Plex, open a simpler page where **Edit details** sets the summary, poster and backdrop too. What you write there stays through metadata refreshes and library syncs.
 
 A show's page adds each season and episode, with what's on the server, what's missing and when the next episode airs.
 

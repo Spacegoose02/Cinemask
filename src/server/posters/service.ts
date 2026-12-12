@@ -89,14 +89,31 @@ export async function applyPoster(ctx: AppContext, kind: MediaKind, tmdbId: numb
     if (!type) throw new Error('Upload a JPEG, PNG or WebP image');
     const dir = postersDir(ctx);
     fs.mkdirSync(dir, { recursive: true });
-    const name = `${kind}-${tmdbId}-${randomToken(6)}.${IMAGE_TYPES[type]!.ext}`;
+    // Built from fixed words and a number only, so nothing from the request can steer the path.
+    const name = `${kind === 'movie' ? 'movie' : 'show'}-${Number(tmdbId)}-${randomToken(6)}.${type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg'}`;
     fs.writeFileSync(path.join(dir, name), input.data);
     override = `local:${name}`;
     upload = { data: input.data, type };
   } else {
     override = input.value;
   }
-  const url = upload ? null : pushablePosterUrl(override);
+  const result = await pushPoster(ctx, rows, override, upload);
+  const existing = ctx.db.select().from(media).where(and(eq(media.kind, kind), eq(media.tmdbId, tmdbId))).get();
+  if (existing) {
+    removeLocal(ctx, existing.posterOverride);
+    ctx.db.update(media).set({ posterOverride: override }).where(eq(media.id, existing.id)).run();
+  }
+  return result;
+}
+
+/** Sends a poster to each media server item given; best effort, one result per item. */
+export async function pushPoster(
+  ctx: AppContext,
+  rows: { server: string; externalKey: string }[],
+  value: string,
+  upload: { data: Buffer; type: string } | null,
+): Promise<ApplyResult> {
+  const url = upload ? null : pushablePosterUrl(value);
   const result: ApplyResult = { servers: [] };
   const plex = plexClient(ctx);
   const jf = jellyfinClient(ctx);
@@ -118,15 +135,10 @@ export async function applyPoster(ctx: AppContext, kind: MediaKind, tmdbId: numb
       result.servers.push({ server: r.server, ok: false, error: (err as Error).message });
     }
   }
-  const existing = ctx.db.select().from(media).where(and(eq(media.kind, kind), eq(media.tmdbId, tmdbId))).get();
-  if (existing) {
-    removeLocal(ctx, existing.posterOverride);
-    ctx.db.update(media).set({ posterOverride: override }).where(eq(media.id, existing.id)).run();
-  }
   return result;
 }
 
-function removeLocal(ctx: AppContext, override: string | null) {
+export function removeLocal(ctx: AppContext, override: string | null) {
   if (!override?.startsWith('local:')) return;
   const file = path.join(postersDir(ctx), path.basename(override.slice(6)));
   fs.rmSync(file, { force: true });

@@ -161,7 +161,7 @@ export function MediaDetailPage({
               </div>
             </div>
             <StatusBadge status={m.availability.status} resolution={m.availability.resolution} />
-            {m.overview && <p className="max-w-3xl text-sm leading-relaxed">{m.overview}</p>}
+            {m.overview && <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed">{m.overview}</p>}
             <div className="flex flex-wrap gap-2">
               {(local.data?.length || m.trailerKey) && (
                 // One button for everyone: a trailer file on the server first, YouTube when there isn't one.

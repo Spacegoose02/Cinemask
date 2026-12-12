@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type AnyColumn } f
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit/log.js';
-import { downloads, libraryEpisodes, libraryItems, matchOverrides, media, MEDIA_KINDS, monitored, monitoredEpisodes, type MediaKind } from '../db/schema.js';
+import { downloads, itemMetadata, libraryEpisodes, libraryItems, matchOverrides, media, MEDIA_KINDS, monitored, monitoredEpisodes, type MediaKind } from '../db/schema.js';
 import { rootOf } from '../arr/roots.js';
 import { bestResolution, IntegrationError } from '../integrations/http.js';
 import { sumSizes } from '../integrations/mediaserver.js';
@@ -107,6 +107,9 @@ function statusSql(status: 'complete' | 'missing' | 'recent') {
   return status === 'missing' ? sql`(${missing})` : sql`NOT (${missing})`;
 }
 
+/** Summary and artwork written in the app for a title with no TMDB match. */
+const ITEM_META = and(eq(itemMetadata.server, libraryItems.server), eq(itemMetadata.externalKey, libraryItems.externalKey));
+
 export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibrarySync }) {
   const ctx = app.ctx;
 
@@ -161,7 +164,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
         tmdbId: libraryItems.tmdbId,
         title: sql<string>`coalesce(${media.title}, ${libraryItems.title})`,
         year: libraryItems.year,
-        posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})`,
+        posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath}, ${itemMetadata.poster})`,
         rating: media.rating,
         releaseDate: media.releaseDate,
         addedAt: sql<number>`max(${libraryItems.addedAt})`,
@@ -174,6 +177,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
       })
       .from(libraryItems)
       .leftJoin(media, eq(media.id, libraryItems.mediaId))
+      .leftJoin(itemMetadata, ITEM_META)
       .where(where)
       .groupBy(groupKey)
       .having(having)
@@ -213,9 +217,10 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
     const tmdb = tmdbClient(ctx);
     const localSelect = () =>
       ctx.db
-        .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: libraryItems.title, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})` })
+        .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: libraryItems.title, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath}, ${itemMetadata.poster})` })
         .from(libraryItems)
-        .leftJoin(media, eq(media.id, libraryItems.mediaId));
+        .leftJoin(media, eq(media.id, libraryItems.mediaId))
+        .leftJoin(itemMetadata, ITEM_META);
     const localKey = sql`coalesce(${libraryItems.kind} || ':' || ${libraryItems.tmdbId}, ${libraryItems.id})`;
     const LOCAL_LIMIT = 10;
     const local = localSelect().where(contains(libraryItems.title, q)).groupBy(localKey).limit(LOCAL_LIMIT).all();
@@ -331,6 +336,10 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
     return {
       ...row,
       posterPath: row.posterOverride ?? row.posterPath,
+      overview: row.overviewOverride ?? row.overview,
+      backdropPath: row.backdropOverride ?? row.backdropPath,
+      /** Which of these were written in the app rather than taken from TMDB. */
+      custom: { overview: row.overviewOverride !== null, poster: row.posterOverride !== null, backdrop: row.backdropOverride !== null },
       genres: row.genres ? (JSON.parse(row.genres) as string[]) : [],
       certification,
       released: isReleased(kind, row),
@@ -413,9 +422,10 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
   app.get('/api/library/recent', { config: { access: 'user' } }, async (req) => {
     const q = parse(z.object({ kind: kindParam.optional(), library: z.string().trim().min(1).max(200).optional() }), req.query);
     const rows = ctx.db
-      .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: sql<string>`coalesce(${media.title}, ${libraryItems.title})`, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})`, addedAt: sql<number>`max(${libraryItems.addedAt})` })
+      .select({ kind: libraryItems.kind, tmdbId: libraryItems.tmdbId, title: sql<string>`coalesce(${media.title}, ${libraryItems.title})`, year: libraryItems.year, posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath}, ${itemMetadata.poster})`, addedAt: sql<number>`max(${libraryItems.addedAt})` })
       .from(libraryItems)
       .leftJoin(media, eq(media.id, libraryItems.mediaId))
+      .leftJoin(itemMetadata, ITEM_META)
       .where(and(q.kind ? eq(libraryItems.kind, q.kind) : undefined, q.library ? eq(libraryItems.library, q.library) : undefined))
       .groupBy(sql`coalesce(${libraryItems.kind} || ':' || ${libraryItems.tmdbId}, ${libraryItems.id})`)
       .orderBy(desc(sql`max(${libraryItems.addedAt})`))
@@ -502,6 +512,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
       }
     }
     const meta = first.mediaId ? ctx.db.select({ posterPath: sql<string | null>`coalesce(${media.posterOverride}, ${media.posterPath})` }).from(media).where(eq(media.id, first.mediaId)).get() : undefined;
+    const custom = ctx.db.select().from(itemMetadata).where(and(eq(itemMetadata.server, first.server), eq(itemMetadata.externalKey, first.externalKey))).get();
     return {
       id: first.id,
       kind: first.kind,
@@ -510,7 +521,9 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
       tvdbId: first.tvdbId,
       title: first.title,
       year: first.year,
-      posterPath: meta?.posterPath ?? null,
+      posterPath: meta?.posterPath ?? custom?.poster ?? null,
+      overview: custom?.overview ?? null,
+      backdropPath: custom?.backdrop ?? null,
       resolution: bestResolution(items.map((i) => i.resolution)),
       itemIds: items.map((i) => i.id),
       copies: items.map((i) => ({
