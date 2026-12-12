@@ -1,14 +1,14 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit/log.js';
 import { hasRole } from '../auth/guard.js';
-import { ISSUE_TYPES, issues, MEDIA_KINDS } from '../db/schema.js';
+import { ISSUE_TYPES, issues, MEDIA_KINDS, monitored, monitoredEpisodes } from '../db/schema.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { refreshMetadata } from '../library/service.js';
 import { notify } from '../notify/service.js';
-import { FIXES, fixIssue, ISSUE_LABELS, issueFixed, issueName, openIssuesFor, type Issue } from './service.js';
+import { FIXES, fixIssue, markBroken, ISSUE_LABELS, issueFixed, issueName, openIssuesFor, type Issue } from './service.js';
 import { IntegrationError } from '../integrations/http.js';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -115,6 +115,27 @@ export async function issueRoutes(app: FastifyInstance) {
       const r = await fixIssue(ctx, i, action, nameOf(req.user!));
       audit(ctx.db, req, 'issue.fix', { target: issueName(i), details: { action, ok: r.ok } });
       return { ...r, issue: view(get(id)) };
+    } catch (err) {
+      if (err instanceof IntegrationError) throw new HttpError(502, err.message, 'upstream');
+      throw err;
+    }
+  });
+
+  /** "Mark as broken" on a movie's or an episode's file: replaced with a different copy. */
+  app.post('/api/monitored/:id/broken', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ season: z.number().int().min(0).max(500).optional(), episode: z.number().int().min(0).max(5000).optional() }), req.body ?? {});
+    const row = ctx.db.select().from(monitored).where(eq(monitored.id, id)).get();
+    if (!row) throw notFound('Not monitored');
+    if (row.kind === 'movie' && (b.season !== undefined || b.episode !== undefined)) throw badRequest('Movies have no seasons');
+    if (row.kind === 'show' && (b.season === undefined || b.episode === undefined)) throw badRequest('Pick the episode');
+    const scope = { season: b.season ?? null, episode: b.episode ?? null };
+    if (row.kind === 'movie' ? !row.filePath : !ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, id), eq(monitoredEpisodes.season, scope.season!), eq(monitoredEpisodes.episode, scope.episode!), isNotNull(monitoredEpisodes.filePath))).get())
+      throw badRequest('There is no file to mark as broken');
+    try {
+      const r = await markBroken(ctx, row, scope, { id: req.user!.id, name: nameOf(req.user!) });
+      audit(ctx.db, req, 'monitored.marked_broken', { target: `${row.title}${scope.season !== null ? ` S${String(scope.season).padStart(2, '0')}E${String(scope.episode).padStart(2, '0')}` : ''}`, details: { ok: r.ok, issueId: r.issueId } });
+      return r;
     } catch (err) {
       if (err instanceof IntegrationError) throw new HttpError(502, err.message, 'upstream');
       throw err;

@@ -22,8 +22,15 @@ export interface FileInfo {
   externalSubtitles: string[];
   /** Things that don't match what the release name or profile promised. */
   problems: string[];
+  /** ffprobe ran but couldn't read the file (or found no picture or sound in it): it's likely broken. */
+  unreadable?: boolean;
   probedAt: number;
 }
+
+export const UNREADABLE = "Couldn't be read: the file looks broken or incomplete";
+
+/** ffprobe is missing or timed out, so nothing can be said about the file yet. */
+export class ProbeUnavailable extends Error {}
 
 interface ProbeStream {
   codec_type?: string;
@@ -119,6 +126,9 @@ export function problemsOf(info: Omit<FileInfo, 'problems'>, quality: string | n
 export function probe(file: string, ffprobe = process.env.FFPROBE_PATH || 'ffprobe'): Promise<Omit<FileInfo, 'problems'>> {
   return new Promise((resolve, reject) => {
     execFile(ffprobe, ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-show_format', '--', file], { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return reject(new ProbeUnavailable('ffprobe is not installed'));
+      // Timed out: maybe a slow network share, so try again next time rather than call it broken.
+      if (err?.killed) return reject(new ProbeUnavailable(`Timed out reading ${path.basename(file)}`));
       if (err) return reject(new Error(`Couldn't read ${path.basename(file)}: ${err.message.split('\n')[0]}`));
       try {
         resolve(fromProbe(JSON.parse(stdout), file));
@@ -138,6 +148,25 @@ export function infoOf(raw: string | null): FileInfo | null {
   }
 }
 
+/** What's stored for a file ffprobe can't make sense of, so it shows as broken instead of "not read yet". */
+export function unreadableInfo(file: string | null): FileInfo {
+  return { width: null, height: null, resolution: null, videoCodec: null, hdr: null, durationMin: null, audio: [], subtitles: [], externalSubtitles: file ? sidecars(file) : [], problems: [UNREADABLE], unreadable: true, probedAt: Date.now() };
+}
+
+/**
+ * Reads a file and works out what's wrong with it. A file ffprobe can't read, or that has neither
+ * picture nor sound, is recorded as unreadable; null only when ffprobe isn't there to ask.
+ */
+async function readFile(file: string, quality: string | null, language: string | null): Promise<FileInfo | null> {
+  try {
+    const info = await probe(file);
+    if (!info.videoCodec && !info.audio.length) return unreadableInfo(file);
+    return { ...info, problems: problemsOf(info, quality, language) };
+  } catch (err) {
+    return err instanceof ProbeUnavailable ? null : unreadableInfo(file);
+  }
+}
+
 /** Probes a title's files that have no details yet (or all of them) and stores what was found. */
 export async function probeTitle(ctx: AppContext, monitoredId: number, opts: { all?: boolean; language?: string } = {}): Promise<number> {
   const row = ctx.db.select().from(monitored).where(eq(monitored.id, monitoredId)).get();
@@ -146,9 +175,9 @@ export async function probeTitle(ctx: AppContext, monitoredId: number, opts: { a
   let done = 0;
   if (row.kind === 'movie') {
     if (row.filePath && fs.existsSync(row.filePath) && (opts.all || !row.fileInfo)) {
-      const info = await probe(row.filePath).catch(() => null);
+      const info = await readFile(row.filePath, row.fileQuality, language);
       if (info) {
-        ctx.db.update(monitored).set({ fileInfo: JSON.stringify({ ...info, problems: problemsOf(info, row.fileQuality, language) }) }).where(eq(monitored.id, row.id)).run();
+        ctx.db.update(monitored).set({ fileInfo: JSON.stringify(info) }).where(eq(monitored.id, row.id)).run();
         done++;
       }
     }
@@ -161,9 +190,9 @@ export async function probeTitle(ctx: AppContext, monitoredId: number, opts: { a
     let json = seen.get(e.filePath!);
     if (!json) {
       if (!fs.existsSync(e.filePath!)) continue;
-      const info = await probe(e.filePath!).catch(() => null);
+      const info = await readFile(e.filePath!, e.fileQuality, language);
       if (!info) continue;
-      json = JSON.stringify({ ...info, problems: problemsOf(info, e.fileQuality, language) });
+      json = JSON.stringify(info);
       seen.set(e.filePath!, json);
     }
     ctx.db.update(monitoredEpisodes).set({ fileInfo: json }).where(eq(monitoredEpisodes.id, e.id)).run();

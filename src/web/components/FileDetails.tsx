@@ -16,6 +16,7 @@ interface FileInfo {
   subtitles: { codec: string; language: string | null; forced: boolean }[];
   externalSubtitles: string[];
   problems: string[];
+  unreadable?: boolean;
 }
 
 export interface DetailFile {
@@ -34,6 +35,7 @@ const subLang = (f: string) => /\.([a-z]{2,3})(\.(sdh|forced|hi))?\.\w+$/i.exec(
 /** What ffprobe found in one file: picture, HDR, audio and subtitle languages, and anything to check. */
 export function FileInfoLines({ info }: { info: FileInfo | null }) {
   if (!info) return <div className="text-xs text-muted">Not read yet.</div>;
+  if (info.unreadable) return <div className="text-xs text-danger">{info.problems[0] ?? "Couldn't be read"}. Mark it broken to replace it.</div>;
   return (
     <>
       <div>{[info.resolution && `${info.resolution} (${info.width}×${info.height})`, info.videoCodec?.toUpperCase(), info.hdr ?? 'SDR', info.durationMin && `${info.durationMin} min`].filter(Boolean).join(' · ')}</div>
