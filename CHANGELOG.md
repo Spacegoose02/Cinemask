@@ -4,21 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Fixed
-- **Library pages that look through every title no longer freeze Cinemask.** Finding titles split over two folders (Library → Duplicates) compared every title with every library folder name, about 14 ms per title with a few thousand folders, all in one go: tens of seconds with a large library, during which no page could load. Folder names are now matched from a prepared list (about 1 ms per title), and this check, the duplicate finder and the Storage page's size totals go through the library one title at a time and read file sizes in the background, so the app keeps answering while they run.
-
-### Added
-- **Freezes are logged with their cause.** If anything holds the server up for more than a second, the log says how long and which requests and background jobs were running then, so a freeze can be traced from the container log.
-
-## [0.49.0] - 2026-12-11
+## [0.49.0] - 2026-12-12
 
 ### Added
 - **A user guide with screenshots** in [docs/guide](docs/guide/README.md): every page for the family, managers and admins, with 26 current screenshots (desktop, phone and two themes). The README has a screenshot gallery.
 - **A demo server for screenshots** (`scripts/demo/`): runs Cinemask with a made-up family, library and catalog, with no API keys and no real artwork, and retakes every screenshot in the guide with one command.
 - **Size on disk in the Library.** Sort the Library by **Size on disk** (biggest first), and see how much room each title takes under its poster, on its page, and for each season of a show. Sizes come from what Plex, Jellyfin, Emby and BingeBandit already report during library sync, so nothing walks the disk; they fill in after the next sync. A title on two servers counts once.
+- **Freezes are logged with their cause.** If anything holds the server up for more than a second, the log says how long and which requests and background jobs were running then, so a freeze can be traced from the container log.
+- **Mark broken.** A movie or episode file that won't play can be marked broken. Cinemask blocklists that copy, opens or joins a problem report so it shows in Problems, and grabs a different copy that replaces the file when it's imported. Episode rows show their open problem reports.
+- **Summary, poster and backdrop for titles with no metadata.** YouTube shows on Plex, and anything else TMDB has nothing for, used to show an empty card. Managers can now set a summary, poster and backdrop from a link or an upload. Matched titles can get a summary and backdrop too. Uploads are checked, re-encoded as JPEG and capped at 10 MB, and what you set survives metadata refreshes and library syncs.
 
 ### Changed
 - The README and install guide no longer quote old version numbers (0.10 and 0.11).
+
+### Fixed
+- **Library pages that look through every title no longer freeze Cinemask.** Finding titles split over two folders (Library → Duplicates) compared every title with every library folder name, about 14 ms per title with a few thousand folders, all in one go: tens of seconds with a large library, during which no page could load. Folder names are now matched from a prepared list (about 1 ms per title), and this check, the duplicate finder and the Storage page's size totals go through the library one title at a time and read file sizes in the background, so the app keeps answering while they run.
+- **Files ffprobe can't read are marked unreadable.** They used to stay "Not read yet" and were retried forever, which held up file details for other titles.
 
 ## [0.48.3] - 2026-12-10
 
