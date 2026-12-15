@@ -1182,6 +1182,16 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
     name: 'title language preference',
     sql: `ALTER TABLE users ADD COLUMN title_language TEXT;`,
   },
+  {
+    id: 46,
+    name: 'accept lower quality when nothing better exists',
+    sql: `
+      ALTER TABLE monitored ADD COLUMN low_quality_strikes INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE monitored ADD COLUMN low_quality_since INTEGER;
+      ALTER TABLE monitored ADD COLUMN lower_quality_at INTEGER;
+      ALTER TABLE monitored ADD COLUMN auto_quality INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

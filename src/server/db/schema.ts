@@ -359,6 +359,13 @@ export const monitored = sqliteTable(
     sizeRaisedFrom: integer('size_raised_from'),
     /** Off once someone undoes an automatic raise: this title's limit is then left as set. */
     autoSize: integer('auto_size', { mode: 'boolean' }).notNull().default(true),
+    /** Searches in a row that found only releases below the profile's qualities (see acceptLowerQualityAfter), and when the first was. */
+    lowQualityStrikes: integer('low_quality_strikes').notNull().default(0),
+    lowQualitySince: integer('low_quality_since'),
+    /** When this title started taking the best release below its profile, since nothing better turned up. Null: it doesn't. */
+    lowerQualityAt: integer('lower_quality_at'),
+    /** Off once someone undoes that: lower qualities are then never taken by themselves. */
+    autoQuality: integer('auto_quality', { mode: 'boolean' }).notNull().default(true),
   },
   (t) => [uniqueIndex('monitored_kind_tmdb').on(t.kind, t.tmdbId)],
 );

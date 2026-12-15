@@ -33,6 +33,8 @@ export interface Decision {
   /** Custom format score under the profile, and the formats it matched. */
   formatScore: number;
   formats: string[];
+  /** The release's quality is below every quality the profile allows (480p under an HD profile). */
+  belowProfile: boolean;
 }
 
 export interface DecideOptions {
@@ -48,6 +50,8 @@ export interface DecideOptions {
   now?: number;
   /** Custom formats the profile's scores refer to. */
   formats?: CustomFormat[];
+  /** Take releases below the profile's qualities too: nothing better has turned up for this title. */
+  acceptLower?: boolean;
 }
 
 const THEATRICAL_LABEL = { cam: 'CAM', telesync: 'telesync', telecine: 'telecine', screener: 'screener' } as const;
@@ -94,7 +98,8 @@ export function decide(release: Release, target: Target, profile: Profile, block
 
   if (opts.skipCam && parsed.theatrical) rejections.push(`${THEATRICAL_LABEL[parsed.theatrical]} copy (turned off in Settings → Media management)`);
   if (parsed.fullDisc) rejections.push("Full Blu-ray disc copy (BDMV), which can't be imported");
-  if (!profile.qualities.includes(parsed.quality)) rejections.push(`${parsed.quality} is not allowed by "${profile.name}"`);
+  const belowProfile = isBelowProfile(parsed.quality, profile);
+  if (!profile.qualities.includes(parsed.quality) && !(belowProfile && opts.acceptLower)) rejections.push(`${parsed.quality} is not allowed by "${profile.name}"`);
   if (profile.language !== 'any' && !parsed.languages.includes(profile.language) && !parsed.languages.includes('multi')) {
     rejections.push(`Language is ${parsed.languages.join(', ')}, wanted ${profile.language}`);
   }
@@ -159,7 +164,14 @@ export function decide(release: Release, target: Target, profile: Profile, block
 
   const oversize = opts.maxSize && perItem && perItem > opts.maxSize ? perItem : null;
 
-  return { release, parsed, accepted: rejections.length === 0, rejections, score, covers, oversize, delayedUntil, formatScore: fmt.score, formats: fmt.matched };
+  return { release, parsed, accepted: rejections.length === 0, rejections, score, covers, oversize, delayedUntil, formatScore: fmt.score, formats: fmt.matched, belowProfile };
+}
+
+/** A known quality lower than all of the profile's (Unknown is never "lower": it could be anything). */
+export function isBelowProfile(quality: string, profile: Pick<Profile, 'qualities'>): boolean {
+  if (quality === 'Unknown' || profile.qualities.includes(quality as Profile['qualities'][number])) return false;
+  const lowest = Math.min(...profile.qualities.filter((q) => q !== 'Unknown').map(qualityRank));
+  return Number.isFinite(lowest) && qualityRank(quality) < lowest;
 }
 
 /** Best first: anything within the size limit beats anything over it, then by score. */

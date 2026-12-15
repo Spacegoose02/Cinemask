@@ -273,6 +273,10 @@ export async function arrRoutes(app: FastifyInstance) {
         largerFiles: z.boolean().optional(),
         /** Let searches raise this title's size limit by themselves (Settings → Media management). */
         autoSize: z.boolean().optional(),
+        /** Let searches take the best release below the profile when nothing better turns up (Settings → Media management). */
+        autoQuality: z.boolean().optional(),
+        /** Take the best release below the profile now (true), or stop (false). */
+        lowerQuality: z.boolean().optional(),
         seriesType: z.enum(SERIES_TYPES).optional(),
         keep: z.boolean().optional(),
       }),
@@ -297,6 +301,8 @@ export async function arrRoutes(app: FastifyInstance) {
     }
     const changes = {
       ...(body.profileId ? { profileId: body.profileId } : {}),
+      // A profile picked by hand starts the count of low-quality searches again.
+      ...(body.profileId && body.profileId !== before.profileId ? { lowerQualityAt: null, lowQualityStrikes: 0, lowQualitySince: null } : {}),
       ...(body.monitored !== undefined ? { monitored: body.monitored } : {}),
       ...(body.seasons !== undefined ? { seasons: body.seasons ? JSON.stringify(body.seasons) : null } : {}),
       // A limit set by hand replaces one raised automatically, and starts the count again.
@@ -304,6 +310,8 @@ export async function arrRoutes(app: FastifyInstance) {
       ...(body.maxSizeMb !== undefined && body.maxSizeMb !== before.maxSizeMb ? { sizeRaisedAt: null, sizeRaisedFrom: null, oversizeStrikes: 0 } : {}),
       ...(body.largerFiles !== undefined ? { largerFiles: body.largerFiles } : {}),
       ...(body.autoSize !== undefined ? { autoSize: body.autoSize, oversizeStrikes: 0 } : {}),
+      ...(body.autoQuality !== undefined ? { autoQuality: body.autoQuality, lowQualityStrikes: 0, lowQualitySince: null, ...(body.autoQuality ? {} : { lowerQualityAt: null }) } : {}),
+      ...(body.lowerQuality !== undefined ? { lowerQualityAt: body.lowerQuality ? (before.lowerQualityAt ?? Date.now()) : null, lowQualityStrikes: 0, lowQualitySince: null } : {}),
       ...(body.seriesType ? { seriesType: body.seriesType } : {}),
       ...(body.keep !== undefined ? { keep: body.keep } : {}),
     };

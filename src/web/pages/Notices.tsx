@@ -5,8 +5,8 @@ import { Alert, LoadError } from '../components/ui';
 import { api } from '../lib/api';
 import { poster } from '../lib/media';
 
-type NoticeType = 'oversize' | 'held' | 'size_raised' | 'rejected' | 'failed' | 'stalled' | 'review' | 'not_found' | 'partial_season' | 'collection_gap';
-type NoticeAction = 'grab_anyway' | 'raise_limit' | 'undo_raise' | 'search' | 'confirm' | 'remove' | 'retry_import' | 'review' | 'get_missing' | 'manual';
+type NoticeType = 'oversize' | 'held' | 'size_raised' | 'quality_lowered' | 'rejected' | 'failed' | 'stalled' | 'review' | 'not_found' | 'partial_season' | 'collection_gap';
+type NoticeAction = 'grab_anyway' | 'raise_limit' | 'undo_raise' | 'allow_lower' | 'undo_lower' | 'search' | 'confirm' | 'remove' | 'retry_import' | 'review' | 'get_missing' | 'manual';
 
 export interface Notice {
   key: string;
@@ -35,6 +35,7 @@ const LABEL: Record<NoticeType, string> = {
   oversize: 'Too big',
   held: 'Waiting for you',
   size_raised: 'Limit raised',
+  quality_lowered: 'Lower quality',
   rejected: 'Rejected',
   failed: 'Failed',
   stalled: 'Stalled',
@@ -48,7 +49,7 @@ const LABEL: Record<NoticeType, string> = {
 const FILTERS: { id: string; label: string; types: NoticeType[] | null }[] = [
   { id: 'all', label: 'All', types: null },
   { id: 'size', label: 'Size limits', types: ['oversize', 'held', 'size_raised'] },
-  { id: 'search', label: 'Search results', types: ['rejected', 'not_found'] },
+  { id: 'search', label: 'Search results', types: ['rejected', 'not_found', 'quality_lowered'] },
   { id: 'downloads', label: 'Downloads', types: ['failed', 'stalled', 'review', 'held'] },
   { id: 'gaps', label: 'Seasons and collections', types: ['partial_season', 'collection_gap'] },
 ];
@@ -92,7 +93,10 @@ function NoticeCard({ n, run, busy }: { n: Notice; run: (n: Notice, action: Noti
       case 'raise_limit':
         return n.sizes ? btn(a, `Raise limit to ${gb(fitMb(n.sizes.smallest) * MB)}${n.kind === 'show' ? ' for this show' : ''}`) : null;
       case 'undo_raise':
+      case 'undo_lower':
         return btn(a, 'Undo');
+      case 'allow_lower':
+        return btn(a, 'Take the best available', true);
       case 'search':
         return btn(a, n.type === 'partial_season' ? 'Search missing' : 'Search again', n.type === 'failed' || n.type === 'stalled');
       case 'confirm':
@@ -185,6 +189,14 @@ export function NoticesPage() {
         case 'undo_raise':
           await api(`/api/notices/undo-size-raise/${n.monitoredId}`, { method: 'POST' });
           text = `${n.title} is back to its old size limit and won't be raised by itself again.`;
+          break;
+        case 'allow_lower':
+          await api(`/api/monitored/${n.monitoredId}`, { method: 'PATCH', body: { lowerQuality: true } });
+          text = await search();
+          break;
+        case 'undo_lower':
+          await api(`/api/notices/undo-lower-quality/${n.monitoredId}`, { method: 'POST' });
+          text = `${n.title} takes only its profile's qualities again, and won't switch to lower ones by itself.`;
           break;
         case 'search':
           text = await search();

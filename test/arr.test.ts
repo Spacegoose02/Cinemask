@@ -75,6 +75,20 @@ describe('release decisions', () => {
     expect(decide(rel('Paddington.2014.2160p.WEB-DL'), { ...movie, currentQuality: 'Bluray-1080p' }, profile, new Set()).rejections[0]).toMatch(/cutoff/);
   });
 
+  it('takes a quality below the profile only when told to, and still upgrades from it to one the profile allows', () => {
+    const low = rel('Paddington.2014.480p.WEB-DL');
+    expect(decide(low, movie, profile, new Set())).toMatchObject({ accepted: false, belowProfile: true });
+    expect(decide(low, movie, profile, new Set(), { acceptLower: true })).toMatchObject({ accepted: true, belowProfile: true });
+    // Better than what's on disk but still below the profile: fine. The profile's own qualities: an upgrade.
+    const onDisk = { ...movie, currentQuality: 'DVD' };
+    expect(decide(low, onDisk, profile, new Set(), { acceptLower: true }).accepted).toBe(true);
+    expect(decide(rel('Paddington.2014.1080p.WEB-DL'), { ...movie, currentQuality: 'WEBDL-480p' }, profile, new Set(), { acceptLower: true }).accepted).toBe(true);
+    expect(decide(rel('Paddington.2014.DVDRip'), { ...movie, currentQuality: 'WEBDL-480p' }, profile, new Set(), { acceptLower: true }).rejections[0]).toMatch(/Not better/);
+    // Above or between the profile's qualities is never "lower".
+    const sd = { ...profile, name: 'SD', qualities: ['DVD', 'WEBDL-480p'] as never, cutoff: 'WEBDL-480p' as never };
+    expect(decide(rel('Paddington.2014.1080p.WEB-DL'), movie, sd, new Set(), { acceptLower: true })).toMatchObject({ accepted: false, belowProfile: false });
+  });
+
   it('rejects blocklisted and dead torrents', () => {
     expect(decide(rel('Paddington.2014.1080p.BluRay'), movie, profile, new Set(['Paddington.2014.1080p.BluRay'])).accepted).toBe(false);
     expect(decide(rel('Paddington.2014.1080p.BluRay', { seeders: 0 }), movie, profile, new Set()).accepted).toBe(false);

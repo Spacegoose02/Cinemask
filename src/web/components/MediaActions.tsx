@@ -30,6 +30,8 @@ interface Lookup {
     maxSizeMb?: number | null;
     largerFiles?: boolean;
     autoSize?: boolean;
+    autoQuality?: boolean;
+    lowerQualityAt?: number | null;
     seriesType?: 'standard' | 'daily' | 'anime';
     keep?: boolean;
     defaultMaxSizeMb?: number | null;
@@ -108,6 +110,13 @@ export function RootPicker({ roots, value, onChange }: { roots: RootFolder[]; va
   );
 }
 
+/** What the "only lower qualities exist" choice sends. */
+const LOWER_BODY = {
+  never: { autoQuality: false },
+  auto: { autoQuality: true, lowerQuality: false },
+  now: { autoQuality: true, lowerQuality: true },
+} as const;
+
 /** Where a monitored title lives and how big a release may be. */
 function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullable<Lookup['monitored']>; kind: 'movie' | 'show'; roots: RootFolder[]; onClose: () => void; onSaved: () => void }) {
   const [rootId, setRootId] = useState(mon.rootId ?? 'default');
@@ -116,13 +125,15 @@ function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullabl
   const [seriesType, setSeriesType] = useState(mon.seriesType ?? 'standard');
   const [keep, setKeep] = useState(Boolean(mon.keep));
   const [autoSize, setAutoSize] = useState(mon.autoSize ?? true);
+  const lowerWas = mon.lowerQualityAt ? 'now' : (mon.autoQuality ?? true) ? 'auto' : 'never';
+  const [lower, setLower] = useState<'never' | 'auto' | 'now'>(lowerWas);
   const [msg, setMsg] = useState<string | null>(null);
   const save = async () => {
     setMsg(null);
     try {
       const maxSizeMb = mode === 'default' || mode === 'double' ? null : mode === 'none' ? 0 : Math.round(Number(gb) * 1024);
       if (mode === 'custom' && !(maxSizeMb && maxSizeMb > 0)) throw new Error('Enter a size in GB');
-      await api(`/api/monitored/${mon.id}`, { method: 'PATCH', body: { rootId, maxSizeMb, largerFiles: mode === 'double', keep, ...(autoSize !== (mon.autoSize ?? true) ? { autoSize } : {}), ...(kind === 'show' ? { seriesType } : {}) } });
+      await api(`/api/monitored/${mon.id}`, { method: 'PATCH', body: { rootId, maxSizeMb, largerFiles: mode === 'double', keep, ...(autoSize !== (mon.autoSize ?? true) ? { autoSize } : {}), ...(lower !== lowerWas ? LOWER_BODY[lower] : {}), ...(kind === 'show' ? { seriesType } : {}) } });
       onSaved();
       onClose();
     } catch (e) {
@@ -169,6 +180,15 @@ function FolderAndSize({ mon, kind, roots, onClose, onSaved }: { mon: NonNullabl
             Raise this limit by itself when searches keep finding only bigger releases
           </label>
         </fieldset>
+        <label className="block">
+          <span className="label">When only lower qualities exist</span>
+          <select className="input" value={lower} onChange={(e) => setLower(e.target.value as typeof lower)}>
+            <option value="auto">Take the best of them once searches keep finding nothing better</option>
+            <option value="now">Take the best of them now</option>
+            <option value="never">Never: only the quality profile's qualities</option>
+          </select>
+          <span className="hint block">For titles that were never released in the profile's quality, like an old cartoon that only exists in 480p. A better copy still replaces the file when one turns up.</span>
+        </label>
         {kind === 'show' && (
           <label className="block">
             <span className="label">Episode numbering</span>

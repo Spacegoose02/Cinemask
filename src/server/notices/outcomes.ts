@@ -169,3 +169,62 @@ export function adaptSizeLimit(ctx: AppContext, row: MonitoredRow, target: Targe
     raisedToMb: newMb,
   };
 }
+
+const HOUR = 60 * 60 * 1000;
+/** A run of low-quality strikes must span at least this long, so a new episode gets time for its HD copies to appear. */
+export const LOWER_QUALITY_MIN_SPAN = 24 * HOUR;
+
+/** Something wanted was found, but only below the profile's qualities: every release that's otherwise fine is too low. */
+function onlyBelowProfile(decisions: Decision[], k: ItemKey, target: Target): boolean {
+  const rel = decisions.filter((d) => relevant(d, k, target));
+  if (rel.some((d) => d.accepted || d.delayedUntil !== null)) return false;
+  return rel.some((d) => d.belowProfile && d.rejections.length === 1 && d.rejections[0]!.includes(' is not allowed by '));
+}
+
+/**
+ * Lets a title take the best release below its profile once its searches keep finding nothing else.
+ * Each search where something wanted was only found below the profile is a strike; after
+ * acceptLowerQualityAfter strikes in a row, the first at least a day before, the title takes lower
+ * qualities from then on (its profile is left alone, so a better copy still replaces the file when
+ * upgrades are on). rejudge decides a release again under the title as it is now.
+ */
+export function adaptLowerQuality(
+  ctx: AppContext,
+  row: MonitoredRow,
+  target: Target,
+  decisions: Decision[],
+  profile: { name: string },
+  rejudge: (d: Decision, row: MonitoredRow) => Decision,
+): { row: MonitoredRow; decisions: Decision[]; lowered: boolean } {
+  const after = ctx.settings.get('downloading').acceptLowerQualityAfter;
+  const unchanged = { row, decisions, lowered: false };
+  if (!after || !row.autoQuality || row.lowerQualityAt !== null) return unchanged;
+  const stuck = wantedKeys(target).some((k) => onlyBelowProfile(decisions, k, target));
+  if (!stuck) {
+    // Something the profile allows turned up: the run of strikes is over.
+    if (row.lowQualityStrikes && decisions.some((d) => d.accepted)) {
+      const reset = { lowQualityStrikes: 0, lowQualitySince: null };
+      ctx.db.update(monitored).set(reset).where(eq(monitored.id, row.id)).run();
+      return { ...unchanged, row: { ...row, ...reset } };
+    }
+    return unchanged;
+  }
+  const now = Date.now();
+  const strikes = row.lowQualityStrikes + 1;
+  const since = row.lowQualitySince ?? now;
+  if (strikes < after || now - since < LOWER_QUALITY_MIN_SPAN) {
+    ctx.db.update(monitored).set({ lowQualityStrikes: strikes, lowQualitySince: since }).where(eq(monitored.id, row.id)).run();
+    return { ...unchanged, row: { ...row, lowQualityStrikes: strikes, lowQualitySince: since } };
+  }
+  const changes = { lowerQualityAt: now, lowQualityStrikes: 0, lowQualitySince: null };
+  ctx.db.update(monitored).set(changes).where(eq(monitored.id, row.id)).run();
+  const next = { ...row, ...changes };
+  audit(ctx.db, null, 'monitored.lower_quality_allowed', { target: row.title, user: null, details: { profile: profile.name, strikes } });
+  notify(ctx, {
+    event: 'download.warning',
+    title: 'Taking a lower quality',
+    message: `${row.title}: ${strikes} searches in a row found only releases below "${profile.name}", so it now takes the best of those and upgrades when a better copy appears. Undo it in the notification center.`,
+    data: { kind: row.kind, tmdbId: row.tmdbId },
+  });
+  return { row: next, decisions: decisions.map((d) => (d.belowProfile ? rejudge(d, next) : d)), lowered: true };
+}
