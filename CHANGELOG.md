@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-15
+
+### Added
+- **Take the best available quality when a title never comes in its profile's quality.** Some shows (Rocket Power, say) only exist in 480p or on DVD, so every search used to reject every release under an HD profile. After a number of searches in a row that found only lower-quality releases (Settings → Media management, default 3, the first at least a day earlier), the title takes the best of them. Its profile is unchanged, so a better copy still upgrades it. The Rejected notice offers **Take the best available** to do it right away, a notice says when it happened with Undo, and each title can choose auto, now or never.
+
 ## [0.50.0] - 2026-12-15
 
 ### Added
