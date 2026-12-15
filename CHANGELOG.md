@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-15
+
+### Added
+- **Only show shows and movies in one language.** Settings → Metadata has **Only show shows and movies originally in**, which hides titles in other original languages (English only, say) from Home rows, Search, Discover and recommendations for everyone. Each person can follow that default, pick another language or see every language under Account → Shows and movies. Discover asks TMDB for that language directly so pages stay full, and picking a language in its filters, including **Any language**, wins. Search says how many matches in other languages were hidden. Titles already on the server, in lists and in collections always show.
+
 ## [0.49.0] - 2026-12-12
 
 ### Added
