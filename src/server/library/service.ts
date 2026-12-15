@@ -268,6 +268,7 @@ export function toCard(kind: MediaKind, r: TmdbSearchResult) {
     backdropPath: r.backdrop_path ?? null,
     overview: r.overview ?? '',
     rating: r.vote_average ?? null,
+    originalLanguage: r.original_language ?? null,
   };
 }
 

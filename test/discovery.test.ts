@@ -54,6 +54,25 @@ describe('discovery, lists, collections, posters and trailers', () => {
         discoverUrl = url;
         return { page: 1, total_pages: 1, total_results: 1, results: [{ id: 116149, title: 'Paddington', release_date: '2014-11-28', poster_path: '/p.jpg' }] };
       },
+      [`${TMDB}/trending/all/week`]: () => ({
+        page: 1,
+        total_pages: 1,
+        total_results: 3,
+        results: [
+          { id: 116149, media_type: 'movie', title: 'Paddington', original_language: 'en' },
+          { id: 93405, media_type: 'tv', name: 'Squid Game', original_language: 'ko' },
+          { id: 496243, media_type: 'movie', title: 'Parasite', original_language: 'ko' },
+        ],
+      }),
+      [`${TMDB}/search/multi`]: () => ({
+        page: 1,
+        total_pages: 1,
+        total_results: 2,
+        results: [
+          { id: 116149, media_type: 'movie', title: 'Paddington', original_language: 'en' },
+          { id: 496243, media_type: 'movie', title: 'Parasite', original_language: 'ko' },
+        ],
+      }),
       [`${TMDB}/genre/movie/list`]: () => ({ genres: [{ id: 16, name: 'Animation' }] }),
       [`${TMDB}/genre/tv/list`]: () => ({ genres: [{ id: 16, name: 'Animation' }] }),
       [`${TMDB}/watch/providers/tv`]: () => ({ results: [{ provider_id: 73, provider_name: 'Tubi TV', logo_path: '/t.jpg', display_priority: 3 }] }),
@@ -115,6 +134,42 @@ describe('discovery, lists, collections, posters and trailers', () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     await t.close();
+  });
+
+  it('only shows titles in the chosen language: server default, personal choice and explicit Discover picks', async () => {
+    const trending = async (c: Client) => (await c.req('GET', '/api/discover/trending')).json().results.map((r: { title: string }) => r.title);
+    expect(await trending(kid)).toEqual(['Paddington', 'Squid Game', 'Parasite']);
+    expect((await kid.req('GET', '/api/auth/title-language')).json()).toEqual({ choice: null, serverDefault: null, effective: null });
+
+    // The admin's default applies to everyone who hasn't chosen.
+    expect((await owner.req('PUT', '/api/settings/metadata', { onlyLanguage: 'en' })).statusCode).toBe(200);
+    expect(await trending(kid)).toEqual(['Paddington']);
+    expect(await trending(owner)).toEqual(['Paddington']);
+    const search = (await kid.req('GET', '/api/search?q=pa')).json();
+    expect(search.results.map((r: { title: string }) => r.title)).toEqual(['Paddington']);
+    expect(search.hiddenByLanguage).toBe(1);
+
+    // Discover asks TMDB for the language, unless the person picked one (or "any") in the filters.
+    await kid.req('GET', '/api/discover?kind=movie');
+    expect(discoverUrl!.searchParams.get('with_original_language')).toBe('en');
+    await kid.req('GET', '/api/discover?kind=movie&language=any');
+    expect(discoverUrl!.searchParams.get('with_original_language')).toBeNull();
+    await kid.req('GET', '/api/discover?kind=movie&language=ko');
+    expect(discoverUrl!.searchParams.get('with_original_language')).toBe('ko');
+
+    // A person can see every language, or pick another, whatever the default.
+    expect((await kid.req('PUT', '/api/auth/title-language', { choice: 'any' })).json()).toEqual({ ok: true, effective: null });
+    expect(await trending(kid)).toEqual(['Paddington', 'Squid Game', 'Parasite']);
+    await kid.req('PUT', '/api/auth/title-language', { choice: 'ko' });
+    expect(await trending(kid)).toEqual(['Squid Game', 'Parasite']);
+    expect(await trending(owner)).toEqual(['Paddington']);
+    await kid.req('PUT', '/api/auth/title-language', { choice: null });
+    expect(await trending(kid)).toEqual(['Paddington']);
+
+    expect((await kid.req('PUT', '/api/auth/title-language', { choice: 'English' })).statusCode).toBe(400);
+    expect((await owner.req('PUT', '/api/settings/metadata', { onlyLanguage: 'english' })).statusCode).toBe(400);
+    // Only admins set the default.
+    expect((await kid.req('PUT', '/api/settings/metadata', { onlyLanguage: '' })).statusCode).toBe(403);
   });
 
   it('discover passes every filter to TMDB and marks what is on the server', async () => {

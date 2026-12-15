@@ -14,6 +14,7 @@ import { parse } from '../lib/validate.js';
 import { availabilityFor, cards, episodesOnServer, isReleased, mdblistClient, mediaServers, refreshMetadata, tmdbClient, watchInfo, type LibrarySync } from './service.js';
 import { localDay } from '../lib/dates.js';
 import { assertSuitable, certificationOf, forViewer, maxAgeOf, suitableSql } from '../kids/ratings.js';
+import { inLanguage, titleLanguageOf } from './language.js';
 
 const kindParam = z.enum(MEDIA_KINDS);
 
@@ -241,6 +242,8 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
     let totalPages = 0;
     let error: string | null = null;
     let exactRemote = 0;
+    /** TMDB matches left out by the person's "Only show titles in" choice, so Search can say so. */
+    let hiddenByLanguage = 0;
     if (tmdb.configured) {
       try {
         const r = await tmdb.searchMulti(q, page);
@@ -267,7 +270,10 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
             totalPages = Math.max(totalPages, 1);
           }
         }
-        results = await forViewer(ctx, req.user!.id, cards(ctx, found));
+        const all = cards(ctx, found);
+        const shown = inLanguage(all, titleLanguageOf(ctx, req.user!.id));
+        hiddenByLanguage = all.length - shown.length;
+        results = await forViewer(ctx, req.user!.id, shown, { language: false });
       } catch (err) {
         error = (err as Error).message;
       }
@@ -275,7 +281,7 @@ export async function libraryRoutes(app: FastifyInstance, opts: { sync: LibraryS
     const library = await forViewer(ctx, req.user!.id, local);
     // Nothing matched what was typed, so everything shown is a close spelling.
     const fuzzy = !exactLocal && !exactRemote && (library.length > 0 || results.length > 0);
-    return { library, results, totalPages, error, fuzzy };
+    return { library, results, totalPages, error, fuzzy, hiddenByLanguage };
   });
 
   /** How many cast members a title page shows. */

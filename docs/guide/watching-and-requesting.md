@@ -14,7 +14,7 @@ Use the search bar at the top from any page. It searches your library first and 
 
 ![Discover](../screenshots/discover.webp)
 
-Discover browses everything on TMDB, not just what you have. Filter by genre, year, rating, language, the channel or studio that made it, or the streaming service it's on. Titles not on the server get a quick **Download** (managers) or request button. **Save as list** keeps a search as a list you can come back to, or have downloaded automatically.
+Discover browses everything on TMDB, not just what you have. Filter by genre, year, rating, original language (it starts on your Account choice; pick **Any language** to see the rest), the channel or studio that made it, or the streaming service it's on. Titles not on the server get a quick **Download** (managers) or request button. **Save as list** keeps a search as a list you can come back to, or have downloaded automatically.
 
 ## A title's page
 
@@ -60,6 +60,7 @@ Books, audiobooks, podcasts and music have their own pages when an admin has con
 
 - **Notifications**: turn on alerts for this device and choose what you hear about.
 - **Watchlist**: link Plex or Trakt so what you add to your watchlist there is requested for you.
+- **Shows and movies**: only show titles originally in one language (English, say) on Home, Search, Discover and recommendations. It follows the admin's default until you pick your own, and **Every language** shows them all. What's already on the server always shows.
 - **Appearance**: 31 themes, in Dark, Light, Retro, Futuristic, 16-bit and Cinemas styles, plus Blockbuster. Your choice follows you to every device.
 - **Language**: the everyday screens come in English, Spanish, French, German and Dutch.
 - **Security**: change your password, add an authenticator app or passkeys for two-step sign-in, and see where you're signed in.

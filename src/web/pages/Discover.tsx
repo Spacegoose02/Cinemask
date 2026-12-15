@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { usePageState } from '../lib/history';
 import type { MediaCardData } from '../lib/media';
 import { t } from '../lib/i18n';
+import { TITLE_LANGUAGES, titleLanguageName, useTitleLanguage } from '../lib/titleLanguage';
 
 interface Options {
   genres: { id: number; name: string }[];
@@ -34,22 +35,6 @@ interface Filter {
   sort: string;
 }
 
-const LANGUAGES = [
-  ['', 'Any language'],
-  ['en', 'English'],
-  ['es', 'Spanish'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['it', 'Italian'],
-  ['ja', 'Japanese'],
-  ['ko', 'Korean'],
-  ['zh', 'Chinese'],
-  ['hi', 'Hindi'],
-  ['pt', 'Portuguese'],
-  ['sv', 'Swedish'],
-  ['da', 'Danish'],
-  ['no', 'Norwegian'],
-] as const;
 const SORT_LABEL: Record<string, string> = { popular: 'Most popular', rating: 'Highest rated', newest: 'Newest', oldest: 'Oldest', title: 'Title' };
 const EMPTY: Filter = { kind: 'movie', genres: [], networks: [], providers: [], sort: 'popular' };
 
@@ -181,6 +166,7 @@ export function DiscoverPage() {
   const setF = (next: Filter) => setParams(toQuery(next), { replace: true });
   const [saving, setSaving] = useState(false);
   const [showFilters, setShowFilters] = usePageState('showFilters', true);
+  const myLanguage = useTitleLanguage().data?.effective ?? null;
   const set = <K extends keyof Filter>(k: K, v: Filter[K]) => setF({ ...f, [k]: v });
   const opts = useQuery({ queryKey: ['discover-options', f.kind], queryFn: () => api<Options>(`/api/discover/options?kind=${f.kind}`) });
   const qs = toQuery(f).toString();
@@ -258,7 +244,9 @@ export function DiscoverPage() {
             </Field>
             <Field label={t('Original language')}>
               <select className="input" value={f.language ?? ''} onChange={(e) => set('language', e.target.value || undefined)}>
-                {LANGUAGES.map(([v, l]) => (
+                <option value="">{myLanguage ? t('My setting ({language})', { language: titleLanguageName(myLanguage) }) : t('Any language')}</option>
+                {myLanguage && <option value="any">{t('Any language')}</option>}
+                {TITLE_LANGUAGES.map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
                   </option>

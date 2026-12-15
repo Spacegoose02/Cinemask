@@ -10,6 +10,7 @@ import { ThemePicker } from '../components/ThemePicker';
 import { NotificationPrefs } from '../components/NotificationPrefs';
 import { WatchlistSync } from '../components/WatchlistSync';
 import { TwoFactor } from '../components/TwoFactor';
+import { TitleLanguagePicker } from '../components/TitleLanguagePicker';
 import { chooseLanguage, LANGUAGES, useT, type Language } from '../lib/i18n';
 
 interface SessionRow {
@@ -79,6 +80,8 @@ export function AccountPage() {
         <h2 className="font-semibold">{t('Appearance')}</h2>
         <ThemePicker current={me?.theme ?? null} />
       </section>
+
+      <TitleLanguagePicker />
 
       <section className="card space-y-3">
         <h2 className="font-semibold">{t('Language')}</h2>
