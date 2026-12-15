@@ -2,6 +2,7 @@ import { Field, SecretInput, Toggle } from '../../components/ui';
 import { useWatchmaskLists } from '../../components/WatchmaskLists';
 import { useSettingsSection } from '../../lib/settings';
 import { SaveBar } from './SaveBar';
+import { TITLE_LANGUAGES } from '../../lib/titleLanguage';
 import { TestButton } from './TestButton';
 
 export function MetadataSettings() {
@@ -83,6 +84,16 @@ export function MetadataSettings() {
         </Field>
         <Field label="Region" hint="Used for release dates and streaming providers, e.g. US, GB.">
           <input className="input w-24" value={s.values.region} onChange={(e) => s.set('region', e.target.value.toUpperCase())} />
+        </Field>
+        <Field label="Only show shows and movies originally in" hint="Hides titles in other languages from Home rows, Search, Discover and recommendations for everyone. Each person can choose differently in Account. What is already on the server always shows.">
+          <select className="input sm:w-auto" value={s.values.onlyLanguage} onChange={(e) => s.set('onlyLanguage', e.target.value)}>
+            <option value="">Every language</option>
+            {TITLE_LANGUAGES.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
         </Field>
         <SaveBar onSave={s.save} saving={s.saving} message={s.message} />
       </section>

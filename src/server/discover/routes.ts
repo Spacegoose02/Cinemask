@@ -4,6 +4,7 @@ import { tmdbClient } from '../library/service.js';
 import { upstream } from '../library/routes.js';
 import { parse } from '../lib/validate.js';
 import { forViewer } from '../kids/ratings.js';
+import { titleLanguageOf } from '../library/language.js';
 import { discover, discoverFilter, HOLIDAYS, NETWORKS, providerKey, SORTS } from './service.js';
 
 export async function discoverRoutes(app: FastifyInstance) {
@@ -11,8 +12,11 @@ export async function discoverRoutes(app: FastifyInstance) {
 
   app.get('/api/discover', { config: { access: 'user' } }, async (req) => {
     const q = parse(discoverFilter.extend({ page: z.coerce.number().int().min(1).max(500).default(1) }), req.query);
-    const r = await upstream(() => discover(ctx, q, q.page));
-    return { ...r, results: await forViewer(ctx, req.user!.id, r.results) };
+    // A language picked in the filters wins; otherwise ask TMDB for the person's language so pages stay full.
+    const picked = Boolean(q.language);
+    const language = q.language ?? titleLanguageOf(ctx, req.user!.id) ?? undefined;
+    const r = await upstream(() => discover(ctx, { ...q, language }, q.page));
+    return { ...r, results: await forViewer(ctx, req.user!.id, r.results, { language: !picked }) };
   });
 
   /** Everything the Discover filters offer: genres and streaming services come from TMDB. */

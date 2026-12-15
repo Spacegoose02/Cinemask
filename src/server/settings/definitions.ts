@@ -132,6 +132,8 @@ export const SETTINGS = {
       mdblistApiKey: z.string().max(500).default(''),
       language: z.string().trim().regex(/^[a-z]{2}(-[A-Z]{2})?$/, 'Use a code like en-US').default('en-US'),
       region: z.string().trim().regex(/^[A-Z]{2}$/, 'Use a country code like US').default('US'),
+      /** Only show titles originally in this language (two-letter code) while browsing; '' shows every language. People can override it in Account. */
+      onlyLanguage: z.string().trim().regex(/^([a-z]{2})?$/, 'Use a two-letter code like en').default(''),
     }),
     secrets: ['tmdbApiKey', 'mdblistApiKey'],
   },

@@ -1177,6 +1177,11 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: 45,
+    name: 'title language preference',
+    sql: `ALTER TABLE users ADD COLUMN title_language TEXT;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

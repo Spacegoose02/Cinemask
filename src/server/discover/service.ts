@@ -118,9 +118,10 @@ export const discoverFilter = z.object({
   yearTo: z.coerce.number().int().min(1870).max(2200).optional(),
   ratingMin: z.coerce.number().min(0).max(10).optional(),
   votesMin: z.coerce.number().int().min(0).max(100000).optional(),
+  /** Original language; 'any' ignores the person's "Only show titles in" choice. */
   language: z
     .string()
-    .regex(/^[a-z]{2}$/)
+    .regex(/^([a-z]{2}|any)$/)
     .optional(),
   /** Only titles about a holiday, such as Christmas movies. */
   holiday: z.enum(Object.keys(HOLIDAYS) as [Holiday, ...Holiday[]]).optional(),
@@ -197,7 +198,7 @@ export async function discoverParams(ctx: AppContext, f: DiscoverFilter): Promis
     'vote_average.gte': f.ratingMin,
     // Sorting by rating without a vote floor surfaces titles with one 10/10 vote.
     'vote_count.gte': f.votesMin ?? (f.sort === 'rating' ? 200 : undefined),
-    with_original_language: f.language,
+    with_original_language: f.language === 'any' ? undefined : f.language,
     include_adult: 'false',
   };
 }

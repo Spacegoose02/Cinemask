@@ -24,6 +24,10 @@ Quality profiles say which releases are good enough and which to prefer. The def
 
 For each person you can change the role, let them skip approval for movies or shows, allow 4K requests, set request limits, reset their password, or disable or delete the account. Only the owner can manage other admins. Sign-in has single sign-on (OpenID Connect) and Sign in with Plex, covered in [Single sign-on](../sso.md).
 
+## Only English titles (or another language)
+
+Settings → Metadata → **Only show shows and movies originally in** hides TMDB titles in other languages from Home rows, Search, Discover and recommendations for everyone. Each person can follow that default, choose another language or see every language under Account → Shows and movies. Titles already on the server, in lists and in collections always show.
+
 ## Health
 
 ![Health](../screenshots/settings-health.webp)

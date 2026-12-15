@@ -3,6 +3,7 @@ import type { AppContext } from '../context.js';
 import { media, users, type MediaKind } from '../db/schema.js';
 import { forbidden } from '../lib/errors.js';
 import type { TmdbMovie, TmdbShow } from '../integrations/tmdb.js';
+import { inLanguage, titleLanguageOf } from '../library/language.js';
 
 /**
  * Kids profiles: a user with a maximum age only sees and requests titles rated for that age or
@@ -93,8 +94,13 @@ export async function allowedKeys(ctx: AppContext, maxAge: number, items: Ref[])
   return out;
 }
 
-/** Drops the titles a kids profile may not see. Items without a TMDB id are dropped too. */
-export async function forViewer<T extends { kind: MediaKind; tmdbId: number | null }>(ctx: AppContext, userId: number, items: T[]): Promise<T[]> {
+/**
+ * Drops the titles this person shouldn't see while browsing: TMDB titles in another original language
+ * than the one they chose (library/language.ts; `language: false` skips that, for an explicit pick),
+ * and for a kids profile anything above its age limit, including items without a TMDB id.
+ */
+export async function forViewer<T extends { kind: MediaKind; tmdbId: number | null }>(ctx: AppContext, userId: number, all: T[], opts: { language?: boolean } = {}): Promise<T[]> {
+  const items = opts.language === false ? all : inLanguage(all, titleLanguageOf(ctx, userId));
   const maxAge = maxAgeOf(ctx, userId);
   if (maxAge === null) return items;
   const ok = await allowedKeys(ctx, maxAge, items);

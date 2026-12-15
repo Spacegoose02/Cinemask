@@ -6,6 +6,7 @@ import { API_KEY_ACCESS, apiKeys, users } from '../db/schema.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { generateApiKey } from './apikeys.js';
+import { TITLE_LANGUAGE_CHOICE, titleLanguageOf } from '../library/language.js';
 
 const MAX_KEYS = 20;
 const DAY = 24 * 60 * 60 * 1000;
@@ -63,6 +64,18 @@ export async function apiKeyRoutes(app: FastifyInstance) {
     const { language } = parse(z.object({ language: z.enum(LANGUAGE_CODES).nullable() }), req.body);
     db().update(users).set({ language }).where(eq(users.id, req.user!.id)).run();
     return { ok: true };
+  });
+
+  /** "Only show titles in": this person's choice, the server default and what applies (library/language.ts). */
+  app.get('/api/auth/title-language', { config: { access: 'user' } }, async (req) => {
+    const u = db().select({ titleLanguage: users.titleLanguage }).from(users).where(eq(users.id, req.user!.id)).get();
+    return { choice: u?.titleLanguage ?? null, serverDefault: app.ctx.settings.get('metadata').onlyLanguage || null, effective: titleLanguageOf(app.ctx, req.user!.id) };
+  });
+
+  app.put('/api/auth/title-language', { config: { access: 'user' } }, async (req) => {
+    const { choice } = parse(z.object({ choice: z.string().regex(TITLE_LANGUAGE_CHOICE).nullable() }), req.body);
+    db().update(users).set({ titleLanguage: choice }).where(eq(users.id, req.user!.id)).run();
+    return { ok: true, effective: titleLanguageOf(app.ctx, req.user!.id) };
   });
 
   app.put('/api/auth/theme', { config: { access: 'user' } }, async (req) => {

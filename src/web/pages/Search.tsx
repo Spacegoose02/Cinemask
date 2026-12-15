@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MediaGrid } from '../components/media';
 import { Alert } from '../components/ui';
 import { api } from '../lib/api';
@@ -13,6 +13,8 @@ interface SearchResponse {
   error: string | null;
   /** True when nothing matched exactly and these are close spellings. */
   fuzzy?: boolean;
+  /** Matches in other languages, left out by Account → Shows and movies. */
+  hiddenByLanguage?: number;
 }
 
 export function SearchPage() {
@@ -38,6 +40,14 @@ export function SearchPage() {
         </section>
       )}
       {res.data && !res.data.library.length && !res.data.results.length && <p className="text-muted">{t('No matches.')}</p>}
+      {res.data?.hiddenByLanguage ? (
+        <p className="text-sm text-muted">
+          {t('{n} more in other languages are hidden.', { n: res.data.hiddenByLanguage })}{' '}
+          <Link to="/account" className="underline">
+            {t('Change in Account')}
+          </Link>
+        </p>
+      ) : null}
     </div>
   );
 }

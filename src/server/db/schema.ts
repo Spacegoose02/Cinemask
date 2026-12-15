@@ -43,6 +43,8 @@ export const users = sqliteTable('users', {
   maxAge: integer('max_age'),
   /** Interface language (src/web/lib/i18n.ts). Null follows the browser. */
   language: text('language'),
+  /** Only show TMDB titles originally in this language while browsing (library/language.ts). Null follows the server default; 'any' shows all. */
+  titleLanguage: text('title_language'),
   /** Authenticator app secret (sealed with the instance key); null when not set up. See auth/twofactor.ts. */
   totpSecret: text('totp_secret'),
   /** The last 30-second step a code was accepted for, so a code can't be used twice. */
