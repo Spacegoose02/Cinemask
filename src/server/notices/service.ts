@@ -5,15 +5,17 @@ import type { AppContext } from '../context.js';
 import { collectionItems, collections, downloads, media, monitored, monitoredEpisodes, noticeDismissals, searchOutcomes } from '../db/schema.js';
 import { missingOverview } from '../arr/overview.js';
 import { defaultMaxSize } from '../arr/search.js';
+import { getProfile } from '../arr/profiles.js';
+import { isBelowProfile } from '../arr/decision.js';
 import { findVideos, reviewDir } from '../arr/importer.js';
 import { availabilityFor } from '../library/service.js';
 import { localDay } from '../lib/dates.js';
 
-export const NOTICE_TYPES = ['oversize', 'held', 'size_raised', 'rejected', 'failed', 'stalled', 'review', 'not_found', 'partial_season', 'collection_gap'] as const;
+export const NOTICE_TYPES = ['oversize', 'held', 'size_raised', 'quality_lowered', 'rejected', 'failed', 'stalled', 'review', 'not_found', 'partial_season', 'collection_gap'] as const;
 export type NoticeType = (typeof NOTICE_TYPES)[number];
 
 /** What a button on a notice does; the page maps each one to an existing API call. */
-export type NoticeAction = 'grab_anyway' | 'raise_limit' | 'undo_raise' | 'search' | 'confirm' | 'remove' | 'retry_import' | 'review' | 'get_missing' | 'manual';
+export type NoticeAction = 'grab_anyway' | 'raise_limit' | 'undo_raise' | 'allow_lower' | 'undo_lower' | 'search' | 'confirm' | 'remove' | 'retry_import' | 'review' | 'get_missing' | 'manual';
 
 export interface Notice {
   /** Stable for the same problem, so a dismissal sticks; the fingerprint changes when the problem does. */
@@ -161,6 +163,11 @@ export function buildNotices(ctx: AppContext): Notice[] {
       );
     } else if (first.reason === 'rejected') {
       const found = rows.reduce((n, r) => Math.max(n, r.found), 0);
+      // Only qualities below the profile turned up (480p for an HD profile): offer to take the best of those.
+      const quality = first.detail?.match(/^(\S+) is not allowed by "/)?.[1];
+      const profileId = quality ? ctx.db.select({ id: monitored.profileId }).from(monitored).where(eq(monitored.id, first.monitoredId)).get()?.id : undefined;
+      const profile = profileId ? getProfile(ctx, profileId) : null;
+      const lower = Boolean(quality && profile && isBelowProfile(quality, profile));
       out.push(
         blank({
           ...base,
@@ -168,7 +175,7 @@ export function buildNotices(ctx: AppContext): Notice[] {
           type: 'rejected',
           severity: 'warning',
           message: `Found ${found} release${found === 1 ? '' : 's'} for ${what}, but none fit${first.detail ? `: ${first.detail}` : ''}.`,
-          actions: ['manual', 'search'],
+          actions: lower ? ['allow_lower', 'manual'] : ['manual', 'search'],
         }),
       );
     } else {
@@ -210,6 +217,34 @@ export function buildNotices(ctx: AppContext): Notice[] {
         tmdbId: r.tmdbId,
         limitMb: r.maxSizeMb,
         actions: ['undo_raise'],
+      }),
+    );
+  }
+
+  // ---- Titles taking releases below their profile (last 30 days), with a way back ----
+  const lowered = ctx.db
+    .select({ id: monitored.id, kind: monitored.kind, tmdbId: monitored.tmdbId, title: monitored.title, at: monitored.lowerQualityAt, profileId: monitored.profileId, posterPath: media.posterPath })
+    .from(monitored)
+    .leftJoin(media, and(eq(media.kind, monitored.kind), eq(media.tmdbId, monitored.tmdbId)))
+    .where(gte(monitored.lowerQualityAt, Date.now() - 30 * DAY))
+    .all();
+  for (const r of lowered) {
+    const profile = getProfile(ctx, r.profileId);
+    out.push(
+      blank({
+        key: `quality_lowered:${r.id}`,
+        fingerprint: `${r.at}`,
+        type: 'quality_lowered',
+        severity: 'info',
+        title: r.title,
+        message: `Its searches kept finding only releases below ${profile ? `"${profile.name}"` : 'its quality profile'}, so it now takes the best of those. A better copy still replaces it when one turns up${ctx.settings.get('downloading').upgrades && profile?.upgradesAllowed !== false ? '' : ', once upgrades are turned on'}.`,
+        at: r.at!,
+        link: r.kind === 'movie' ? `/movie/${r.tmdbId}` : `/tv/${r.tmdbId}`,
+        posterPath: r.posterPath ?? null,
+        monitoredId: r.id,
+        kind: r.kind,
+        tmdbId: r.tmdbId,
+        actions: ['undo_lower'],
       }),
     );
   }

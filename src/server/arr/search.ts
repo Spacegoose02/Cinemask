@@ -12,7 +12,7 @@ import { openSecret, sealSecret } from './secrets.js';
 import { rootOf } from './roots.js';
 import { listFormats } from './formats.js';
 import { notify } from '../notify/service.js';
-import { adaptSizeLimit, recordOutcome } from '../notices/outcomes.js';
+import { adaptLowerQuality, adaptSizeLimit, recordOutcome } from '../notices/outcomes.js';
 
 export function enabledIndexers(ctx: AppContext): IndexerConfig[] {
   return ctx.db
@@ -114,7 +114,7 @@ export function defaultMaxSize(ctx: AppContext, row: Pick<MonitoredRow, 'kind' |
 }
 
 /** How releases are judged for a title, from settings and the title's own size limit. */
-export function decideOptions(ctx: AppContext, row: Pick<MonitoredRow, 'kind' | 'maxSizeMb' | 'tmdbId' | 'largerFiles'>): DecideOptions {
+export function decideOptions(ctx: AppContext, row: Pick<MonitoredRow, 'kind' | 'maxSizeMb' | 'tmdbId' | 'largerFiles'> & { lowerQualityAt?: number | null }): DecideOptions {
   const s = ctx.settings.get('downloading');
   return {
     skipCam: s.skipCamReleases,
@@ -122,6 +122,7 @@ export function decideOptions(ctx: AppContext, row: Pick<MonitoredRow, 'kind' | 
     delay: { usenet: s.usenetDelayMinutes, torrent: s.torrentDelayMinutes, bypassAtCutoff: s.bypassDelayAtCutoff },
     preferredProtocol: s.preferredProtocol,
     formats: listFormats(ctx),
+    acceptLower: Boolean(row.lowerQualityAt),
   };
 }
 
@@ -365,12 +366,20 @@ export async function explainedSearch(ctx: AppContext, row: MonitoredRow, filter
   const tracked = !filter?.replace && !tag?.allowOversize;
   let raisedToMb: number | null = null;
   if (tracked) ({ row, decisions, raisedToMb } = adaptSizeLimit(ctx, row, target, decisions, maxSizeFor(ctx, row)));
+  // A title that only ever comes in below its profile (an old cartoon in 480p) takes the best of those.
+  let lowered = false;
+  if (tracked) {
+    const profile = searchProfile(ctx, row.profileId);
+    if (profile) ({ row, decisions, lowered } = adaptLowerQuality(ctx, row, target, decisions, profile, (d, now) => decide(d.release, target, profile, blocked(ctx, now.id), decideOptions(ctx, now))));
+  }
   const notes: string[] = [];
   const grabbed = await grabBest(ctx, row, decisions, notes, tag);
   if (!tag) retryAfterDelay(ctx, row, decisions);
   // What the notification center says about anything still not grabbed.
   if (tracked || tag?.allowOversize) recordOutcome(ctx, row, target, decisions, maxSizeFor(ctx, row));
-  const raised = raisedToMb ? ` Its size limit was raised to ${(raisedToMb / 1024).toFixed(1).replace(/\.0$/, '')} GB, since only bigger releases kept turning up.` : '';
+  const raised =
+    (raisedToMb ? ` Its size limit was raised to ${(raisedToMb / 1024).toFixed(1).replace(/\.0$/, '')} GB, since only bigger releases kept turning up.` : '') +
+    (lowered ? ' Only lower qualities than its profile keeps turning up, so it now takes the best of those (and still upgrades when a better copy appears).' : '');
   if (grabbed) return { grabbed, errors, message: `Grabbed ${grabbed === 1 ? 'a release' : `${grabbed} releases`} for ${label}. It's on Downloads.${raised}` };
   if (notes.length) return { grabbed, errors, message: `Nothing grabbed for ${label}. ${[...new Set(notes)].join(' ')}` };
   if (!decisions.length) return { grabbed, errors, message: `No releases found for ${label}.` };

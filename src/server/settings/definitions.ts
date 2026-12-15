@@ -260,6 +260,13 @@ export const SETTINGS = {
        * row, so later episodes come in on their own. 0 turns it off.
        */
       autoRaiseSizeAfter: z.number().int().min(0).max(20).default(2),
+      /**
+       * When a title's searches keep finding only releases below every quality its profile allows (a
+       * 90s cartoon that only exists in 480p or on DVD), take the best of them after this many searches
+       * in a row, at least a day apart from the first. Better copies still replace it later, when the
+       * profile allows upgrades. 0 turns it off.
+       */
+      acceptLowerQualityAfter: z.number().int().min(0).max(20).default(3),
       /** The most an automatic raise may set a title's limit to, in GB per episode or per movie. */
       autoRaiseMaxEpisodeGb: z.number().min(0.5).max(1000).default(10),
       autoRaiseMaxMovieGb: z.number().min(0.5).max(1000).default(40),

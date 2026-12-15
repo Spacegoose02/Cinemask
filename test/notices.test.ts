@@ -87,6 +87,7 @@ describe('notification center', () => {
       ['POST', '/api/notices/dismiss'],
       ['POST', '/api/notices/restore'],
       ['POST', '/api/notices/undo-size-raise/1'],
+      ['POST', '/api/notices/undo-lower-quality/1'],
     ] as const) {
       expect((await kid.req(m, u, m === 'GET' ? undefined : { key: 'review' })).statusCode, `${m} ${u}`).toBe(403);
     }
@@ -168,6 +169,75 @@ describe('notification center', () => {
     const row = t.app.ctx.dbHandle.sqlite.prepare('SELECT max_size_mb, auto_size, size_raised_at FROM monitored WHERE id = ?').get(m.id);
     expect(row).toEqual({ max_size_mb: null, auto_size: 0, size_raised_at: null });
     expect((await owner.req('POST', `/api/notices/undo-size-raise/${m.id}`)).statusCode).toBe(400);
+  });
+
+  describe('titles that only exist below their quality profile', () => {
+    const hd = () => (t.app.ctx.dbHandle.sqlite.prepare("SELECT id FROM quality_profiles WHERE name = 'HD-1080p'").get() as { id: number }).id;
+    const col = (id: number) => t.app.ctx.dbHandle.sqlite.prepare('SELECT low_quality_strikes AS strikes, low_quality_since AS since, lower_quality_at AS at, auto_quality AS auto FROM monitored WHERE id = ?').get(id) as { strikes: number; since: number | null; at: number | null; auto: number };
+    const addShow = async () => (await owner.req('POST', '/api/monitored', { kind: 'show', tmdbId: 82728, search: false, profileId: hd() })).json();
+    const search = async (id: number) => (await owner.req('POST', `/api/monitored/${id}/search`, { season: 1, episode: 2 })).json();
+
+    it('takes the best of them after searches a day apart keep finding nothing better, and can undo it', async () => {
+      await owner.req('PUT', '/api/settings/downloading', { acceptLowerQualityAfter: 3 });
+      indexerReturns([{ title: 'Bluey.S01E02.480p.WEB-DL-GRP', size: GB / 4 }, { title: 'Bluey.S01E02.DVDRip.x264-OLD', size: GB / 4 }]);
+      const m = await addShow();
+
+      // The first search says why, and offers to take the best available now.
+      expect((await search(m.id)).grabbed).toBe(0);
+      const rejected = (await notices()).find((n) => n.type === 'rejected')!;
+      expect(rejected.message).toMatch(/is not allowed by "HD-1080p"/);
+      expect(rejected.actions).toEqual(['allow_lower', 'manual']);
+      expect(col(m.id)).toMatchObject({ strikes: 1, at: null });
+
+      // Three strikes inside a day: still waiting, in case HD copies of a new episode are on their way.
+      expect((await search(m.id)).grabbed).toBe(0);
+      expect((await search(m.id)).grabbed).toBe(0);
+      expect(col(m.id)).toMatchObject({ strikes: 3, at: null });
+      expect(grabbed()).toEqual([]);
+
+      // A day after the first: the best one below the profile is grabbed, and it says so.
+      t.app.ctx.dbHandle.sqlite.prepare('UPDATE monitored SET low_quality_since = ? WHERE id = ?').run(Date.now() - 25 * 3600_000, m.id);
+      const fourth = await search(m.id);
+      expect(fourth.grabbed).toBe(1);
+      expect(fourth.message).toMatch(/takes the best of those/);
+      expect(grabbed()).toEqual(['Bluey.S01E02.480p.WEB-DL-GRP']);
+      expect(col(m.id)).toMatchObject({ strikes: 0, since: null, at: expect.any(Number) });
+      const lowered = (await notices()).find((n) => n.type === 'quality_lowered')!;
+      expect(lowered).toMatchObject({ monitoredId: m.id, actions: ['undo_lower'] });
+      expect((await notices()).find((n) => n.type === 'rejected')).toBeUndefined();
+
+      expect((await kid.req('POST', `/api/notices/undo-lower-quality/${m.id}`)).statusCode).toBe(403);
+      expect((await owner.req('POST', `/api/notices/undo-lower-quality/${m.id}`)).json()).toEqual({ ok: true });
+      expect(col(m.id)).toMatchObject({ at: null, auto: 0 });
+      expect((await owner.req('POST', `/api/notices/undo-lower-quality/${m.id}`)).statusCode).toBe(400);
+    });
+
+    it('a release the profile allows ends the run of strikes', async () => {
+      await owner.req('PUT', '/api/settings/downloading', { acceptLowerQualityAfter: 3 });
+      indexerReturns([{ title: 'Bluey.S01E02.480p.WEB-DL-GRP', size: GB / 4 }]);
+      const m = await addShow();
+      await search(m.id);
+      expect(col(m.id).strikes).toBe(1);
+      indexerReturns([{ title: 'Bluey.S01E02.1080p.WEB-DL-GRP', size: GB / 2 }]);
+      expect((await search(m.id)).grabbed).toBe(1);
+      expect(col(m.id)).toMatchObject({ strikes: 0, since: null, at: null });
+    });
+
+    it('can be switched on straight away from the notice, or turned off for a title', async () => {
+      indexerReturns([{ title: 'Bluey.S01E02.480p.WEB-DL-GRP', size: GB / 4 }]);
+      const m = await addShow();
+      await search(m.id);
+      expect((await kid.req('PATCH', `/api/monitored/${m.id}`, { lowerQuality: true })).statusCode).toBe(403);
+      expect((await owner.req('PATCH', `/api/monitored/${m.id}`, { lowerQuality: true })).statusCode).toBe(200);
+      expect((await search(m.id)).grabbed).toBe(1);
+
+      // Never: no strikes are counted, and anything taken before stops.
+      const other = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false, profileId: hd() })).json();
+      await owner.req('PATCH', `/api/monitored/${other.id}`, { autoQuality: false });
+      indexerReturns([{ title: 'Paddington.2014.480p.WEB-DL-GRP', size: GB / 2 }]);
+      await owner.req('POST', `/api/monitored/${other.id}/search`, {});
+      expect(col(other.id)).toMatchObject({ strikes: 0, at: null, auto: 0 });
+    });
   });
 
   it('never raises past the cap', async () => {

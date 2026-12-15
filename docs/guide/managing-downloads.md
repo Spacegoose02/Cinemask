@@ -37,6 +37,12 @@ Episodes that have aired and movies that are out, with nothing on disk or on the
 
 The notification center gathers everything standing between you and a full season or a complete collection: failed or stalled downloads, searches that found nothing or only rejected releases, releases over the size limit, files waiting for review, seasons with gaps and collections missing a movie. Each comes with a quick fix, such as **Search again**, **Grab anyway**, **Raise limit for this show** or **Search missing**, or **Dismiss** it. A dismissed notice comes back if its problem changes.
 
+### Shows that only exist in a lower quality
+
+Some titles were never released in the quality their profile asks for, such as a 90s cartoon that only exists in 480p or on DVD. Their searches find releases but reject every one ("WEBDL-480p is not allowed by HD-1080p"). Cinemask notices this by itself: once three searches in a row, at least a day apart from the first, find nothing but releases below the profile, the title takes the best of those. Its profile stays as it is, so a better copy still replaces the file when one turns up (with **Upgrade files automatically** on). The notice says when this happens, and **Undo** turns it back.
+
+To skip the wait, press **Take the best available** on the "Rejected" notice. Each title's **Size and more** dialog has the same choice under *When only lower qualities exist*, including **Never**, and **Settings → Media management → Take a lower quality after** sets how many searches it takes (0 turns it off).
+
 ## Broken files
 
 A file that won't play, or that Cinemask couldn't read ("Couldn't be read: the file looks broken or incomplete" under the episode), can be replaced in one click. Press **Mark broken** next to the movie's file or the episode in its Seasons list. Cinemask blocklists that copy, downloads a different one, and the new copy replaces the broken file as soon as it's imported. Until then the episode shows as a problem in **Problems** (joining any report someone already made for it), and it's marked fixed when the new copy is in. Episodes with an open problem report say so in their row.

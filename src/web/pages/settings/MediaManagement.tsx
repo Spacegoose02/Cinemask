@@ -330,6 +330,12 @@ export function MediaManagementSettings() {
           onChange={(v) => d.set('upgrades', v)}
           hint="Replace a downloaded movie or episode when a better release turns up, as each quality profile allows. Off: once a title is downloaded it stays as it is."
         />
+        <Field
+          label="Take a lower quality after"
+          hint="Searches in a row, at least a day apart from the first, that found a title only below its quality profile (an old show that only exists in 480p or on DVD). The title then takes the best of those, and a better copy still replaces it later. 0 is off."
+        >
+          <input className="input w-28" type="number" min={0} max={20} value={d.values.acceptLowerQualityAfter ?? 3} onChange={(e) => d.set('acceptLowerQualityAfter', Number(e.target.value))} />
+        </Field>
         <Toggle
           label="Skip CAM and telesync copies"
           checked={d.values.skipCamReleases}

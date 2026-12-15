@@ -53,4 +53,18 @@ export async function noticeRoutes(app: FastifyInstance) {
     audit(ctx.db, req, 'monitored.size_raise_undone', { target: row.title, details: { fromMb: row.maxSizeMb, toMb: row.sizeRaisedFrom } });
     return { ok: true, maxSizeMb: row.sizeRaisedFrom };
   });
+
+  /**
+   * Stops a title taking releases below its profile, and stops it starting again by itself (it can be
+   * turned back on from the title's settings). Files already downloaded stay.
+   */
+  app.post('/api/notices/undo-lower-quality/:id', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    const row = ctx.db.select().from(monitored).where(eq(monitored.id, id)).get();
+    if (!row) throw notFound();
+    if (row.lowerQualityAt === null) throw badRequest("This title doesn't take lower qualities");
+    ctx.db.update(monitored).set({ lowerQualityAt: null, lowQualityStrikes: 0, lowQualitySince: null, autoQuality: false }).where(eq(monitored.id, id)).run();
+    audit(ctx.db, req, 'monitored.lower_quality_undone', { target: row.title });
+    return { ok: true };
+  });
 }
