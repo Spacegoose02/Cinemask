@@ -432,7 +432,7 @@ export const requests = sqliteTable(
     note: text('note'),
     /** Asks for a better copy of something already on the server; approval runs an upgrade search. */
     upgrade: integer('upgrade', { mode: 'boolean' }).notNull().default(false),
-    /** For upgrades: the quality profile the requester asked for (the manager can pick another). */
+    /** The quality profile the requester picked (the manager can pick another when approving). */
     profileId: integer('profile_id'),
   },
   (t) => [index('requests_status_idx').on(t.status), index('requests_user_idx').on(t.requestedBy, t.createdAt)],

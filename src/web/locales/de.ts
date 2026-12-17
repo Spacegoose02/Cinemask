@@ -336,6 +336,9 @@ const messages: Record<string, string> = {
   "Nothing to show here.": "Hier gibt es nichts.",
   "TMDB has no biography for this person yet.": "TMDB hat noch keine Biografie zu dieser Person.",
   "See {name}’s other work": "Weitere Werke von {name}",
+  "Default ({name})": "Standard ({name})",
+  "Default": "Standard",
+  "Monitor": "Überwachen",
 };
 
 export default messages;

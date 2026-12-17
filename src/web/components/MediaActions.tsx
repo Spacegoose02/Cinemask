@@ -454,23 +454,72 @@ function StreamingNote({ hit }: { hit: StreamingHit }) {
   );
 }
 
-/** Request / monitor / search controls on a movie or show page. What shows depends on the user's level. */
-/** Asks which library folder a new title goes in, before it is downloaded or monitored. */
-/** Asks which library folder a title goes in, when there's more than one. */
-export function ChooseFolder({ title, action, roots, onClose, onChosen }: { title: string; action: string; roots: RootFolder[]; onClose: () => void; onChosen: (rootId: string) => void }) {
-  const [rootId, setRootId] = useState('');
+/**
+ * The quality a new title is downloaded in. Empty means the default profile for the kind (Settings → Downloading),
+ * which a manager can still change when approving. 4K profiles only show for people allowed to ask for 4K.
+ */
+export function QualityPicker({ kind, value, onChange }: { kind: 'movie' | 'show'; value: number | ''; onChange: (id: number | '') => void }) {
+  const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api<Profile[]>('/api/profiles') });
+  const defaults = useQuery({ queryKey: ['profile-defaults'], queryFn: () => api<{ movie: number; show: number }>('/api/profiles/defaults') });
+  const quota = useQuery({ queryKey: ['request-quota'], queryFn: () => api<RequestQuota>('/api/requests/quota') });
+  const { me } = useAuth();
+  const all4k = hasRole(me, 'manager') || !!quota.data?.canRequest4k;
+  const list = (profiles.data ?? []).filter((p) => all4k || !p.qualities?.some((q) => q.endsWith('2160p')));
+  const fallback = profiles.data?.find((p) => p.id === defaults.data?.[kind])?.name;
   return (
-    <Modal title={`Which library for ${title}?`} onClose={onClose}>
-      <div className="space-y-2">
-        {roots.map((r) => (
-          <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 hover:bg-surface-2">
-            <input type="radio" name="root" checked={rootId === r.id} onChange={() => setRootId(r.id)} />
-            <span className="font-medium">{r.name}</span>
-            <span className="truncate text-xs text-muted">{r.path}</span>
-          </label>
-        ))}
+    <label className="block">
+      <span className="label">{t('Quality')}</span>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : '')} aria-label={t('Quality wanted')}>
+        <option value="">{fallback ? t('Default ({name})', { name: fallback }) : t('Default')}</option>
+        {list
+          .filter((p) => p.id !== defaults.data?.[kind])
+          .map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+}
+
+/** Asks which quality a new title is downloaded in and, with several library folders, which one it goes in. */
+export function AddOptions({
+  title,
+  kind,
+  action,
+  roots,
+  onClose,
+  onChosen,
+}: {
+  title: string;
+  kind: 'movie' | 'show';
+  action: string;
+  roots: RootFolder[];
+  onClose: () => void;
+  onChosen: (o: { rootId?: string; profileId?: number }) => void;
+}) {
+  const [rootId, setRootId] = useState('');
+  const [profileId, setProfileId] = useState<number | ''>('');
+  const needsRoot = roots.length > 1;
+  return (
+    <Modal title={t('{action} {title}', { action, title })} onClose={onClose}>
+      <div className="space-y-3">
+        <QualityPicker kind={kind} value={profileId} onChange={setProfileId} />
+        {needsRoot && (
+          <fieldset className="space-y-2">
+            <legend className="label">{t('Library')}</legend>
+            {roots.map((r) => (
+              <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 hover:bg-surface-2">
+                <input type="radio" name="root" checked={rootId === r.id} onChange={() => setRootId(r.id)} />
+                <span className="font-medium">{r.name}</span>
+                <span className="truncate text-xs text-muted">{r.path}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
       </div>
-      <button className="btn-primary mt-4" disabled={!rootId} onClick={() => onChosen(rootId)}>
+      <button className="btn-primary mt-4" disabled={needsRoot && !rootId} onClick={() => onChosen({ ...(rootId ? { rootId } : {}), ...(profileId ? { profileId } : {}) })}>
         {action}
       </button>
     </Modal>
@@ -551,6 +600,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
   const [requesting, setRequesting] = useState(false);
   const [seasons, setSeasons] = useState<number[] | null>(null);
   const [fourK, setFourK] = useState(false);
+  const [profileId, setProfileId] = useState<number | ''>('');
   const [note, setNote] = useState('');
   const quota = useQuery({ queryKey: ['request-quota'], queryFn: () => api<RequestQuota>('/api/requests/quota') });
   const streaming = useQuery({ queryKey: ['streaming', m.kind, m.tmdbId], queryFn: () => api<{ mode: string; hit: StreamingHit | null }>(`/api/requests/streaming/${m.kind}/${m.tmdbId}`), staleTime: 60 * 60 * 1000 });
@@ -563,7 +613,8 @@ export function MediaActions({ m }: { m: MediaDetail }) {
   const roots = rootQuery.data?.roots.filter((r) => r.kind === m.kind) ?? [];
   // Empty until chosen: with several library folders, a manager is asked which one (unless it's already on disk in one).
   const [rootId, setRootId] = useState('');
-  const [asking, setAsking] = useState<'download' | 'monitor' | null>(null);
+  // Monitor only: asks for the quality (and library) first.
+  const [asking, setAsking] = useState(false);
   const createSeries = useCreateSeriesCollection();
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['lookup', m.kind, m.tmdbId] });
@@ -603,9 +654,8 @@ export function MediaActions({ m }: { m: MediaDetail }) {
   const canRequest =
     m.kind === 'movie' ? !open && !fullyAvailable : m.seasons.length ? open?.seasons !== 'all' && missingSeasons.length > 0 : !open;
   const chosenRoot = rootId || lookup.data?.folderRoot || (roots.length > 1 ? '' : 'default');
-  const download = (root: string) => run(() => api('/api/requests', { body: { kind: m.kind, tmdbId: m.tmdbId, ...(isManager ? { rootId: root } : {}) } }), requested);
-  const monitorOnly = (root: string) =>
-    run(() => api('/api/monitored', { body: { kind: m.kind, tmdbId: m.tmdbId, search: false, rootId: root } }), fullyAvailable ? 'Monitoring. Better releases will replace the file when the profile allows an upgrade.' : 'Monitoring. Nothing was searched now; new releases and the regular missing search will download it.');
+  const monitorOnly = (root: string, profile?: number) =>
+    run(() => api('/api/monitored', { body: { kind: m.kind, tmdbId: m.tmdbId, search: false, rootId: root, ...(profile ? { profileId: profile } : {}) } }), fullyAvailable ? 'Monitoring. Better releases will replace the file when the profile allows an upgrade.' : 'Monitoring. Nothing was searched now; new releases and the regular missing search will download it.');
 
   return (
     <>
@@ -616,7 +666,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
             className="btn-primary"
             disabled={blocked}
             title={blocked ? t("On {services}, so it can't be requested", { services: hit!.providers.map((p) => p.name).join(', ') }) : undefined}
-            onClick={() => (m.kind === 'show' || !isManager ? (setSeasons(null), setFourK(false), setNote(''), setRequesting(true)) : !chosenRoot ? setAsking('download') : download(chosenRoot))}
+            onClick={() => (setSeasons(null), setFourK(false), setProfileId(''), setNote(''), setRequesting(true))}
           >
             {t(isManager ? 'Download' : open || req?.status === 'available' ? 'Request more seasons' : 'Request')}
           </button>
@@ -626,7 +676,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
         <button
           className="btn-secondary"
           title="Adds it to monitoring without searching now. Search, upgrades and the missing-file search take it from there."
-          onClick={() => (chosenRoot ? monitorOnly(chosenRoot) : setAsking('monitor'))}
+          onClick={() => setAsking(true)}
         >
           {fullyAvailable ? 'Monitor for upgrades' : 'Monitor only'}
         </button>
@@ -730,6 +780,11 @@ export function MediaActions({ m }: { m: MediaDetail }) {
               {t('Already on {services}. You may not need to request it.', { services: hit.providers.map((p) => p.name).join(', ') })}
             </p>
           )}
+          {!fourK && (
+            <div className="mt-3">
+              <QualityPicker kind={m.kind} value={profileId} onChange={setProfileId} />
+            </div>
+          )}
           {isManager && roots.length > 1 && (
             <label className="mt-3 block">
               <span className="label">Library</span>
@@ -738,7 +793,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
           )}
           {!isManager && quota.data?.canRequest4k && (
             <label className="mt-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={fourK} onChange={(e) => setFourK(e.target.checked)} /> {t('Request in 4K')}
+              <input type="checkbox" checked={fourK} onChange={(e) => (setFourK(e.target.checked), setProfileId(''))} /> {t('Request in 4K')}
             </label>
           )}
           {!isManager && (
@@ -756,6 +811,7 @@ export function MediaActions({ m }: { m: MediaDetail }) {
                 kind: m.kind,
                 tmdbId: m.tmdbId,
                 ...(m.kind === 'show' ? { seasons: picked } : {}),
+                ...(profileId ? { profileId } : {}),
                 ...(isManager ? { rootId: chosenRoot } : { fourK, note: note.trim() || undefined }),
               };
               await run(() => api('/api/requests', { body }), requested);
@@ -779,15 +835,17 @@ export function MediaActions({ m }: { m: MediaDetail }) {
         <MoveFolder kind={m.kind} tmdbId={m.tmdbId} folder={lookup.data.folder} current={lookup.data.folderRoot ?? 'default'} roots={roots} onClose={() => setMoving(false)} onMoved={(to) => (refresh(), setMsg({ kind: 'success', text: `Moved to ${to}.` }))} />
       )}
       {asking && (
-        <ChooseFolder
+        <AddOptions
           title={m.title}
-          action={asking === 'download' ? 'Download' : 'Monitor'}
-          roots={roots}
-          onClose={() => setAsking(null)}
-          onChosen={(root) => {
-            setAsking(null);
+          kind={m.kind}
+          action={t('Monitor')}
+          roots={chosenRoot ? [] : roots}
+          onClose={() => setAsking(false)}
+          onChosen={(o) => {
+            setAsking(false);
+            const root = o.rootId ?? chosenRoot;
             setRootId(root);
-            void (asking === 'download' ? download(root) : monitorOnly(root));
+            void monitorOnly(root, o.profileId);
           }}
         />
       )}
