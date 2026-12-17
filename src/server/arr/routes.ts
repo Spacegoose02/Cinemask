@@ -114,6 +114,7 @@ export async function arrRoutes(app: FastifyInstance) {
         note: z.string().trim().max(300).optional(),
         /** A better copy of something already on the server, under profileId (or the title's own profile). */
         upgrade: z.boolean().default(false),
+        /** The quality wanted. Left out: the default profile (or the 4K one), or the manager's pick on approval. */
         profileId: z.number().int().positive().optional(),
       }),
       req.body,
@@ -693,6 +694,9 @@ export async function arrRoutes(app: FastifyInstance) {
   };
 
   app.get('/api/profiles', { config: { access: 'user' } }, async () => listProfiles(ctx));
+
+  /** The profile each kind gets when nobody picks one, so the add dialog can start on it. */
+  app.get('/api/profiles/defaults', { config: { access: 'user' } }, async () => ({ movie: defaultProfileId(ctx, 'movie'), show: defaultProfileId(ctx, 'show') }));
 
   app.post('/api/profiles', { config: { access: 'admin' } }, async (req) => {
     const b = parse(profileBody, req.body);
