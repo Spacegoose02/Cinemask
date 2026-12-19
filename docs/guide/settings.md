@@ -10,6 +10,8 @@ Settings are grouped in tabs along the top, roughly in the order you'll need the
 
 Connect Plex (use **Find my Plex servers** after pasting your token), Jellyfin, Emby or BingeBandit, then **Sync now**. Cinemask reads what you already have, so requests and Missing know what's there. A sync runs by itself on a schedule after that.
 
+When the file Cinemask has for a movie is a theater copy (CAM, telesync, telecine or screener), each sync labels it **Theater copy** on your servers (a label in Plex and BingeBandit, a tag in Jellyfin and Emby), and BingeBandit also shows it as the edition beside the title, like "Theater copy (Telesync)". Once a proper release replaces the file, the next sync takes the label off again.
+
 ## Quality
 
 ![Quality profiles](../screenshots/settings-profiles.webp)

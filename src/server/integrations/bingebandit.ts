@@ -25,6 +25,22 @@ interface BbItem {
   watch?: { watched: boolean; updatedAt: number };
 }
 
+/** The details BingeBandit's item edit takes, as its item page gives them. */
+interface BbEditable extends BbItem {
+  sortTitle?: string;
+  originalTitle?: string;
+  edition?: string;
+  releaseDate?: string;
+  contentRating?: string;
+  rating?: number;
+  studio?: string;
+  tagline?: string;
+  overview?: string;
+  genres?: string[];
+  episodeOrder?: string;
+  locked?: string[];
+}
+
 /** A collection; smart ones pick their titles by rules, and list ones follow a list. */
 export interface BbCollection {
   id: number;
@@ -285,6 +301,34 @@ export class BingeBanditClient implements MediaServerClient {
   async image(path: string): Promise<{ type: string; body: Buffer }> {
     const res = await this.send('GET', path);
     return { type: res.headers.get('content-type') ?? 'image/jpeg', body: Buffer.from(await res.arrayBuffer()) };
+  }
+
+  // ---------------- Writes: details ----------------
+
+  /**
+   * Adds or removes a label on a movie or show and sets its edition (worked out from the current
+   * one), sending back every other detail as BingeBandit has it, since its edit replaces them all.
+   */
+  async editLabelAndEdition(id: string, label: string, remove: boolean, edition: (current: string) => string) {
+    const { item } = await this.get<{ item: BbEditable }>(`/api/items/${encodeURIComponent(id)}`);
+    const others = (item.labels ?? []).filter((l) => l.toLowerCase() !== label.toLowerCase());
+    const body = {
+      title: item.title,
+      sortTitle: item.sortTitle ?? '',
+      originalTitle: item.originalTitle ?? '',
+      edition: edition(item.edition ?? ''),
+      releaseDate: item.releaseDate ?? '',
+      contentRating: item.contentRating ?? '',
+      rating: item.rating ?? 0,
+      studio: item.studio ?? '',
+      tagline: item.tagline ?? '',
+      overview: item.overview ?? '',
+      genres: item.genres ?? [],
+      labels: remove ? others : [...others, label],
+      episodeOrder: item.episodeOrder ?? '',
+      locked: item.locked ?? [],
+    };
+    await this.send('PUT', `/api/admin/items/${encodeURIComponent(id)}`, JSON.stringify(body), 'application/json');
   }
 
   // ---------------- Writes: posters ----------------
