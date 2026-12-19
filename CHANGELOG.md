@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-19
+
+### Added
+- **Theater copies say so on your media servers.** When the file Cinemask has for a movie is a CAM, telesync (TS), telecine or screener copy, each library sync labels it **Theater copy** in Plex and BingeBandit and tags it in Jellyfin and Emby. BingeBandit also shows it as the edition beside the title, like "Theater copy (Telesync)", keeping any edition you typed yourself. Once a proper release replaces the file, the next sync takes the label off again.
+
 ## [0.51.0] - 2026-12-15
 
 ### Added

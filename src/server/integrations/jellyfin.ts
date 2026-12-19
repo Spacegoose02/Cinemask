@@ -271,6 +271,13 @@ export class JellyfinClient implements MediaServerClient {
     await this.send('POST', `/Items/${encodeURIComponent(id)}`, JSON.stringify({ ...item, Name: name }), 'application/json');
   }
 
+  /** Adds or removes a tag on an item, keeping the rest of its details as they are. */
+  async setTag(id: string, tag: string, remove = false) {
+    const item = await this.get<Record<string, unknown> & { Tags?: string[] }>(`/Items/${encodeURIComponent(id)}`);
+    const others = (item.Tags ?? []).filter((t) => t.toLowerCase() !== tag.toLowerCase());
+    await this.send('POST', `/Items/${encodeURIComponent(id)}`, JSON.stringify({ ...item, Tags: remove ? others : [...others, tag] }), 'application/json');
+  }
+
   async boxSets(): Promise<{ Id: string; Name: string; Overview?: string }[]> {
     const r = await this.get<{ Items: { Id: string; Name: string; Overview?: string }[] }>('/Items?Recursive=true&IncludeItemTypes=BoxSet&Fields=Overview');
     return r.Items;

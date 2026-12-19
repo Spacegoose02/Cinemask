@@ -351,6 +351,9 @@ export class LibrarySync {
       // Titles moved between libraries on the server (Movies → Kids Movies) keep their new folder.
       const { followMovedFolders } = await import('../files/service.js');
       followMovedFolders(this.ctx);
+      // Movies whose file is a CAM or telesync copy say so on the servers, so nobody has to check by hand.
+      const { labelTheaterCopies } = await import('../arr/theater.js');
+      await labelTheaterCopies(this.ctx).catch(() => undefined);
       return this.status;
     } finally {
       done?.();
