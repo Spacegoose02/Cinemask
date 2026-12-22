@@ -30,6 +30,7 @@ interface Shot {
 const SHOTS: Shot[] = [
   { name: 'home', url: '/' },
   { name: 'discover', url: '/discover' },
+  { name: 'for-you', url: '/for-you' },
   { name: 'movie', url: '/movie/9105' },
   { name: 'show', url: '/tv/9205' },
   { name: 'requests', url: '/requests' },

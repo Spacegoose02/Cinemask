@@ -16,6 +16,14 @@ Use the search bar at the top from any page. It searches your library first and 
 
 Discover browses everything on TMDB, not just what you have. Filter by genre, year, rating, original language (it starts on your Account choice; pick **Any language** to see the rest), the channel or studio that made it, or the streaming service it's on. Titles not on the server get a quick **Download** (managers) or request button. **Save as list** keeps a search as a list you can come back to, or have downloaded automatically.
 
+## For you
+
+![For you](../screenshots/for-you.webp)
+
+**For you** in the sidebar recommends movies and shows from what you already love. Start from **My favorites** (titles you rated four or five stars, plus your watchlist), **Titles I pick** (search for up to 12 favorites; they're remembered on that device) or **A list**, such as a Letterboxd import or a saved Discover search. Titles that several of your favorites point to come first, and each card says which favorites it's **Because you like**. Switch between movies, shows or both, and tick **Hide what's already on the server** to see only new finds. **More like this** on any title's page starts from that one title.
+
+When an admin has turned on Buster (Settings → Assistant), **Ask Buster for picks** hands the same starting point to the AI. You can add a line about what you're in the mood for, such as "something short and funny, nothing scary". Buster picks titles and gives a reason for each, and every pick is checked against TMDB, so you only see real titles. Your age limit and language setting still apply.
+
 ## A title's page
 
 ![A movie page](../screenshots/movie.webp)

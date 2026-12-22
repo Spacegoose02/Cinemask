@@ -38,7 +38,7 @@ const TOPIC_QUERIES: Record<string, string[]> = {
   'download-clients': ['clients', 'health-summary'],
   profiles: ['profiles'],
   media: ['media', 'home-row'],
-  ratings: ['ratings', 'home-row', 'wrapped', 'badges'],
+  ratings: ['ratings', 'home-row', 'wrapped', 'badges', 'recommendations'],
   'movie-nights': ['movie-nights', 'home-row'],
   games: ['leaderboard', 'badges'],
   issues: ['issues', 'issue-count', 'title-issues'],

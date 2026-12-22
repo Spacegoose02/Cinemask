@@ -170,6 +170,9 @@ export function MediaDetailPage({
                 </button>
               )}
               {actions?.(m)}
+              <Link className="btn-secondary" to={`/for-you?from=titles&titles=${kind}:${m.tmdbId}`}>
+                {t('More like this')}
+              </Link>
             </div>
             <dl className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
               <Fact label={t(kind === 'movie' ? 'In theaters' : 'First aired')}>{fmt(m.releaseDate)}</Fact>

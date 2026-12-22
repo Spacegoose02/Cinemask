@@ -116,6 +116,47 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     request: () => ({ url: '/api/ratings/because' }),
   }),
   tool({
+    name: 'list_lists',
+    description: 'The shared lists (from mdblist, TMDB, Trakt, Watchmask or saved Discover searches), with their ids and names.',
+    parameters: obj({}),
+    input: z.object({}),
+    route: { method: 'GET', url: '/api/lists' },
+    request: () => ({ url: '/api/lists' }),
+  }),
+  tool({
+    name: 'recommend',
+    description:
+      'Titles similar to a set of favorites, pooled from TMDB and ranked by how many of them agree. from "favorites" uses what this person rated 4-5 stars and their watchlist; "list" uses one of the shared lists (listId); "titles" uses up to 12 titles found with search_titles. Each result says which favorites it is "because" of.',
+    parameters: obj(
+      {
+        from: { type: 'string', enum: ['favorites', 'list', 'titles'] },
+        listId: { type: 'integer', minimum: 1, description: 'For from "list": the list id from list_lists' },
+        titles: { type: 'array', maxItems: 12, items: obj({ kind: kindSchema, tmdbId: tmdbIdSchema }, ['kind', 'tmdbId']), description: 'For from "titles"' },
+        kind: { ...kindSchema, description: 'Only movies or only shows' },
+        hideOnServer: { type: 'boolean', description: 'Leave out titles already on the server' },
+      },
+      ['from'],
+    ),
+    input: z.object({
+      from: z.enum(['favorites', 'list', 'titles']),
+      listId: z.number().int().positive().optional(),
+      titles: z.array(z.object({ kind, tmdbId: z.number().int().positive() })).max(12).optional(),
+      kind: kind.optional(),
+      hideOnServer: z.boolean().optional(),
+    }),
+    route: { method: 'GET', url: '/api/recommendations' },
+    request: (i) => ({
+      url: '/api/recommendations',
+      query: {
+        from: i.from,
+        list: i.from === 'list' ? i.listId : undefined,
+        titles: i.from === 'titles' ? (i.titles ?? []).map((t) => `${t.kind}:${t.tmdbId}`).join(',') : undefined,
+        kind: i.kind,
+        hideOnServer: i.hideOnServer,
+      },
+    }),
+  }),
+  tool({
     name: 'family_favorites',
     description: "The household's best-rated titles.",
     parameters: obj({}),

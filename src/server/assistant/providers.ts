@@ -59,7 +59,8 @@ export function anthropicProvider(apiKey: string, model: string): ChatProvider {
           output_config: { effort: 'medium' },
           cache_control: { type: 'ephemeral' },
           system,
-          tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Beta.BetaTool.InputSchema })),
+          // A one-off answer (such as AI recommendations) has no tools to offer.
+          ...(tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Beta.BetaTool.InputSchema })) } : {}),
           messages: transcript as Anthropic.Beta.BetaMessageParam[],
         });
       } catch (err) {
@@ -108,7 +109,7 @@ export function ollamaProvider(baseUrl: string, model: string): ChatProvider {
             model,
             stream: false,
             messages: [{ role: 'system', content: system }, ...(transcript as OllamaMessage[])],
-            tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
+            ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
           }),
           signal: AbortSignal.timeout(300_000),
         });

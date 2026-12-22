@@ -12,6 +12,7 @@ import { musicRoutes } from './music/routes.js';
 import { calendarRoutes } from './calendar/routes.js';
 import { collectionRoutes } from './collections/routes.js';
 import { discoverRoutes } from './discover/routes.js';
+import { recommendRoutes } from './recommend/routes.js';
 import { gameRoutes } from './fun/games.js';
 import { movieNightRoutes } from './fun/nights.js';
 import { ratingRoutes } from './fun/ratings.js';
@@ -190,6 +191,7 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   await app.register(calendarRoutes);
   await app.register(healthRoutes, { backups, librarySync });
   await app.register(discoverRoutes);
+  await app.register(recommendRoutes);
   await app.register(listRoutes);
   await app.register(collectionRoutes);
   await app.register(posterRoutes);
