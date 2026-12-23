@@ -199,4 +199,28 @@ describe('Claude provider', () => {
     expect(assistant!.content[0]).toMatchObject({ type: 'thinking', signature: 'sig-1' });
     expect(results!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_1' });
   });
+  it('keeps a chat working after an answer is cut off in the middle of a tool call', async () => {
+    const bodies: { messages: { role: string; content: { type: string; tool_use_id?: string; is_error?: boolean; text?: string }[] }[] }[] = [];
+    const replies = [
+      { stop_reason: 'max_tokens', content: [{ type: 'text', text: 'Let me look' }, { type: 'tool_use', id: 'toolu_cut', name: 'get_title', input: {} }] },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Sorry, here it is.' }] },
+    ];
+    fakeFetch({
+      ...tmdbRoutes,
+      'https://api.anthropic.com/v1/messages': (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, ...replies.shift()! };
+      },
+    });
+    await owner.req('PUT', '/api/settings/assistant', { enabled: true, provider: 'anthropic', anthropicApiKey: 'sk-ant-test' });
+    const chat = (await kid.req('POST', '/api/assistant/chats', { text: 'is paddington good?' })).json();
+    expect(chat.waiting).toBe(false);
+    expect(chat.items.at(-1)).toMatchObject({ type: 'notice', text: expect.stringMatching(/cut short/) });
+    const next = await kid.req('POST', `/api/assistant/chats/${chat.id}/messages`, { text: 'go on' });
+    expect(next.statusCode).toBe(200);
+    // The unfinished call gets an error result in the next message, so Claude accepts the transcript.
+    const last = bodies[1]!.messages.at(-1)!;
+    expect(last.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_cut', is_error: true });
+    expect(last.content.at(-1)).toMatchObject({ type: 'text', text: 'go on' });
+  });
 });

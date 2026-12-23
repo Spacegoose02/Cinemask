@@ -3,7 +3,7 @@ import { notify } from '../notify/service.js';
 import { z } from 'zod';
 import type { BackupService } from '../backup/service.js';
 import type { LibrarySync } from '../library/service.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { runHealthChecks, type HealthReport } from './service.js';
 
 const MAX_AGE = 5 * 60 * 1000;
@@ -28,7 +28,7 @@ export async function healthRoutes(app: FastifyInstance, opts: { backups: Backup
   app.decorate('runHealth', run);
 
   app.get('/api/system/health', { config: { access: 'admin' } }, async (req) => {
-    const { refresh } = parse(z.object({ refresh: z.coerce.boolean().default(false) }), req.query);
+    const { refresh } = parse(z.object({ refresh: queryBool(false) }), req.query);
     if (refresh || !cached || Date.now() - cached.checkedAt > MAX_AGE) return run();
     return cached;
   });

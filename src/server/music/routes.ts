@@ -7,7 +7,7 @@ import { ALBUM_STATUSES, albums, musicArtists } from '../db/schema.js';
 import { MBID } from '../integrations/musicbrainz.js';
 import { upstream } from '../library/routes.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { notify } from '../notify/service.js';
 import { annotateAlbums, getAlbum, musicBrainz, startAlbumDownload } from './service.js';
 
@@ -41,7 +41,7 @@ export async function musicRoutes(app: FastifyInstance) {
 
   // ---------------- Requests ----------------
   app.get('/api/music', { config: { access: 'user' } }, async (req) => {
-    const q = parse(z.object({ status: z.enum([...ALBUM_STATUSES, 'all']).default('all'), mine: z.coerce.boolean().default(false) }), req.query);
+    const q = parse(z.object({ status: z.enum([...ALBUM_STATUSES, 'all']).default('all'), mine: queryBool(false) }), req.query);
     const onlyMine = q.mine || !hasRole(req.user!.role, 'manager');
     return ctx.db
       .select()
