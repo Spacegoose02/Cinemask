@@ -21,9 +21,16 @@ Keys are never accepted in the query string, since URLs end up in logs.
 |---|---|
 | A key acts as its owner, with the owner's **current** role. | Demote or disable someone and their keys follow at once. |
 | **Read-only** keys can only send `GET`. | Safe for dashboards. |
+| A key can be kept to **some parts** of the app (`scopes`: `library`, `requests`, `family`, `downloads`, `books`) or **act as a lower role** (`role`). Elsewhere it gets `403`. | Give a script or an AI assistant only what it needs. |
 | Keys never reach account, session, key, settings, user or backup endpoints. Each endpoint's reference entry says whether keys can use it. | A leaked key can't take over the install. |
 | Only a hash of each key is stored. A new key is shown once. | A database leak doesn't leak working keys. |
 | Admins see and revoke every key in **Settings → API**, and can turn keys off entirely. | One switch stops all scripts. |
+
+To make a limited key from a script of your own, `POST /api/auth/api-keys` (signed in, not with a key) takes `{"name", "access": "read" | "full", "expiresDays", "scopes": [...] | null, "role": "user" | "manager" | "admin" | null}`. Which routes each scope covers is in `SCOPE_AREAS` in `src/server/auth/apikeys.ts`; `/api/auth/me`, `/api/health`, `/api/openapi.json` and `/api/mcp` work with any key.
+
+## AI assistants
+
+Claude Desktop, Claude Code and other MCP assistants connect to `/api/mcp` with a key. See [AI assistants](ai-assistants.md).
 
 ## Examples
 

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { keyLimits } from '../../components/ApiKeys';
 import { Toggle } from '../../components/ui';
 import { api, formatDate } from '../../lib/api';
 import { useSettingsSection } from '../../lib/settings';
@@ -10,8 +11,10 @@ interface KeyRow {
   name: string;
   prefix: string;
   access: string;
+  scopes: string[] | null;
+  role: string | null;
   username: string;
-  role: string;
+  userRole: string;
   lastUsedAt: number | null;
   expiresAt: number | null;
 }
@@ -38,6 +41,12 @@ export function ApiSettings() {
           .
         </p>
         <Toggle label="Allow API keys" checked={auth.values.apiKeysEnabled} onChange={(v) => auth.set('apiKeysEnabled', v)} hint="Turning this off stops every key at once without deleting them." />
+        <Toggle
+          label="Allow AI assistants"
+          checked={auth.values.mcpEnabled}
+          onChange={(v) => auth.set('mcpEnabled', v)}
+          hint="Lets Claude Desktop, Claude Code and other MCP assistants connect to /api/mcp with someone's key. They can only do what that key allows."
+        />
         <SaveBar onSave={auth.save} saving={auth.saving} message={auth.message} />
         {keys.data?.length ? (
           <ul className="divide-y divide-border text-sm">
@@ -45,7 +54,7 @@ export function ApiSettings() {
               <li key={k.id} className="flex flex-wrap items-center gap-3 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
-                    {k.name} <span className="text-xs text-muted">· {k.username} ({k.role}) · {k.access === 'read' ? 'read-only' : 'read and write'}</span>
+                    {k.name} <span className="text-xs text-muted">· {k.username} ({k.userRole}) · {keyLimits(k)}</span>
                   </div>
                   <div className="text-xs text-muted">
                     <code>{k.prefix}…</code> · {k.lastUsedAt ? `last used ${formatDate(k.lastUsedAt)}` : 'never used'}

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { SORTS } from '../discover/service.js';
 
@@ -376,4 +377,35 @@ export function compactResult(value: unknown): string {
   };
   const text = JSON.stringify(prune(value, 0));
   return text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}… (cut short)` : text;
+}
+
+/**
+ * Calls a tool's route through app.inject with the caller's own credentials (a session cookie and
+ * CSRF token for Buster, an API key for MCP), so the guard, validation and audit log all apply.
+ */
+export async function callTool(
+  app: FastifyInstance,
+  tool: AssistantTool,
+  input: unknown,
+  auth: { headers: Record<string, string>; ip: string },
+): Promise<{ ok: boolean; status: number; content: string }> {
+  const r = tool.request(input as never);
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(r.query ?? {})) if (v !== undefined && v !== '') qs.set(k, String(v));
+  const res = await app.inject({
+    method: tool.route.method,
+    url: `${r.url}${qs.size ? `?${qs}` : ''}`,
+    headers: r.body !== undefined ? { ...auth.headers, 'content-type': 'application/json' } : auth.headers,
+    payload: r.body !== undefined ? JSON.stringify(r.body) : undefined,
+    remoteAddress: auth.ip,
+  });
+  let body: unknown;
+  try {
+    body = res.json();
+  } catch {
+    body = res.body;
+  }
+  const ok = res.statusCode < 400;
+  const content = ok ? compactResult(body ?? { ok: true }) : `${res.statusCode}: ${(body as { error?: string } | null)?.error ?? 'Request failed'}`;
+  return { ok, status: res.statusCode, content };
 }

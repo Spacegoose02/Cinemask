@@ -1,18 +1,49 @@
 import { and, eq } from 'drizzle-orm';
 import type { Orm } from '../db/database.js';
-import { apiKeys, users, type API_KEY_ACCESS } from '../db/schema.js';
+import { apiKeys, users, type API_KEY_ACCESS, type API_KEY_SCOPES, type Role } from '../db/schema.js';
 import { keyedSlowHash, randomToken } from '../security/crypto.js';
 import { toSessionUser, type SessionUser } from './sessions.js';
 
 export const API_KEY_HEADER = 'x-api-key';
 const PREFIX = 'cmk_';
 const TOUCH_INTERVAL = 60 * 1000;
+const RANK: Record<Role, number> = { user: 1, manager: 2, admin: 3 };
 
 export type ApiKeyAccess = (typeof API_KEY_ACCESS)[number];
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 export interface ApiKeyInfo {
   id: number;
+  name: string;
   access: ApiKeyAccess;
+  /** The parts of the app this key may use, or null for all of them. */
+  scopes: ApiKeyScope[] | null;
+  /** The role it was limited to, or null for its owner's own. */
+  role: Role | null;
+}
+
+/**
+ * Which parts of the app each scope covers, by the first segment after /api/. A key limited to
+ * some scopes reaches only those routes (plus ALWAYS_ALLOWED); the areas in UNSCOPED need a key
+ * with no limits. test/mcp.test.ts fails when a route keys can reach is in none of these lists.
+ */
+export const SCOPE_AREAS: Record<ApiKeyScope, readonly string[]> = {
+  library: ['search', 'media', 'people', 'discover', 'library', 'lists', 'recommendations', 'collections', 'home', 'airing', 'calendar', 'images', 'trailers', 'stats', 'playing'],
+  requests: ['requests', 'issues'],
+  family: ['ratings', 'watchlist', 'movie-nights', 'games', 'badges', 'wrapped'],
+  downloads: ['monitored', 'downloads', 'manual-import', 'files', 'duplicates', 'notices', 'indexers', 'profiles', 'custom-formats', 'root-folders', 'storage', 'posters', 'watchmask', 'compat'],
+  books: ['books', 'podcasts', 'music', 'youtube'],
+};
+/** Who the key belongs to, the API description and the AI assistant endpoint, which any key may use. */
+export const ALWAYS_ALLOWED = new Set(['auth', 'health', 'openapi.json', 'mcp']);
+/** Areas keys may reach that belong to no scope on purpose, so only a key with no limits can. */
+export const UNSCOPED = new Set(['notifications', 'trakt', 'invites', 'setup', 'system']);
+
+/** Whether a key limited to these scopes may call a route (by its registered URL). */
+export function scopeAllows(scopes: ApiKeyScope[] | null, routeUrl: string): boolean {
+  if (!scopes) return true;
+  const area = routeUrl.split('/')[2] ?? '';
+  return ALWAYS_ALLOWED.has(area) || scopes.some((s) => SCOPE_AREAS[s].includes(area));
 }
 
 declare module 'fastify' {
@@ -58,5 +89,9 @@ export function loadApiKey(db: Orm, secretKey: Buffer, key: string): { user: Ses
   const now = Date.now();
   if (row.k.expiresAt && row.k.expiresAt < now) return null;
   if (!row.k.lastUsedAt || now - row.k.lastUsedAt > TOUCH_INTERVAL) db.update(apiKeys).set({ lastUsedAt: now }).where(and(eq(apiKeys.id, row.k.id))).run();
-  return { user: toSessionUser(row.u), apiKey: { id: row.k.id, access: row.k.access } };
+  const user = toSessionUser(row.u);
+  // A key limited to a lower role acts with that role (and never as the owner); it can never act above its user.
+  const capped = row.k.role && RANK[row.k.role] < RANK[user.role] ? { ...user, role: row.k.role, isOwner: false } : user;
+  const scopes = row.k.scopes ? (JSON.parse(row.k.scopes) as ApiKeyScope[]) : null;
+  return { user: capped, apiKey: { id: row.k.id, name: row.k.name, access: row.k.access, scopes, role: row.k.role } };
 }

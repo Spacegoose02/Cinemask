@@ -36,6 +36,7 @@ import { watchmaskRoutes } from './watchmask/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { compatRoutes } from './compat/routes.js';
 import { assistantRoutes } from './assistant/routes.js';
+import { mcpRoutes } from './mcp/routes.js';
 import { arrRoutes } from './arr/routes.js';
 import { auditRoutes } from './audit/routes.js';
 import { isApiRequest, registerGuard } from './auth/guard.js';
@@ -215,6 +216,7 @@ export async function buildApp(config: AppConfig, opts: { logger?: boolean } = {
   await app.register(storageRoutes);
   await app.register(compatRoutes);
   await app.register(assistantRoutes);
+  await app.register(mcpRoutes);
 
   if (config.webDir && fs.existsSync(config.webDir)) {
     const webRoot = path.resolve(config.webDir);

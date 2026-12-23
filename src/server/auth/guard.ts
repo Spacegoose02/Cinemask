@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Role } from '../db/schema.js';
 import { forbidden, HttpError, unauthorized } from '../lib/errors.js';
 import { timingSafeEqualStrings } from '../security/crypto.js';
-import { apiKeyFrom, loadApiKey } from './apikeys.js';
+import { apiKeyFrom, loadApiKey, scopeAllows } from './apikeys.js';
 import { loadSession, SESSION_COOKIE } from './sessions.js';
 
 /** Who may call a route. Every /api route must declare one; there is no default. */
@@ -16,6 +16,13 @@ declare module 'fastify' {
      * routes, and no for admin and owner routes. Account routes under /api/auth never allow keys.
      */
     apiKey?: boolean;
+    /**
+     * The route passes each call on to other routes with the same key, which apply the key's
+     * read-only and scope limits there, so a read-only key may POST to it (the MCP endpoint).
+     */
+    keyLimitsInside?: boolean;
+    /** Only API keys may call this route; a browser session gets 401 (the MCP endpoint). */
+    keysOnly?: boolean;
   }
   interface FastifyInstance {
     /** Every API route and its access level, for tests and audits. */
@@ -74,9 +81,12 @@ export function registerGuard(app: FastifyInstance): void {
       const found = loadApiKey(app.ctx.db, app.ctx.secretKey, key);
       if (!found) throw unauthorized('Invalid API key');
       if (!access || !apiKeyAllowed(req.routeOptions.url ?? '', req.routeOptions.config)) throw forbidden('API keys cannot use this endpoint');
-      if (found.apiKey.access === 'read' && !SAFE_METHODS.has(req.method)) throw forbidden('This API key is read-only');
+      if (!scopeAllows(found.apiKey.scopes, req.routeOptions.url ?? '')) throw forbidden("This API key isn't allowed in this part of Cinemask");
+      if (found.apiKey.access === 'read' && !SAFE_METHODS.has(req.method) && !req.routeOptions.config?.keyLimitsInside) throw forbidden('This API key is read-only');
       req.user = found.user;
       req.apiKey = found.apiKey;
+    } else if (req.routeOptions.config?.keysOnly) {
+      throw unauthorized('Connect with an API key from Account → API keys');
     } else {
       const sessionDays = app.ctx.settings.get('auth').sessionDays;
       const loaded = loadSession(app.ctx.db, req.cookies[SESSION_COOKIE], sessionDays);

@@ -4,7 +4,7 @@ import { hasRole, CSRF_HEADER, REQUESTED_WITH_HEADER } from '../auth/guard.js';
 import { assistantChats } from '../db/schema.js';
 import { audit } from '../audit/log.js';
 import { AssistantError, anthropicProvider, ollamaProvider, type ChatProvider, type ToolCall, type ToolResult } from './providers.js';
-import { ASSISTANT_TOOLS, compactResult, needsConfirm, TOOLS_BY_NAME, type AssistantTool } from './tools.js';
+import { ASSISTANT_TOOLS, callTool, needsConfirm, TOOLS_BY_NAME, type AssistantTool } from './tools.js';
 
 export const ASSISTANT_NAME = 'Buster';
 /** Model calls per message, so a confused model can't loop (and spend) forever. */
@@ -89,27 +89,10 @@ function systemPrompt(user: { displayName: string | null; username: string; role
 
 /** Runs a tool as the person chatting: their session, their permissions, their audit trail. */
 async function runTool(app: FastifyInstance, req: FastifyRequest, tool: AssistantTool, input: unknown): Promise<ToolResult & { ok: boolean }> {
-  const r = tool.request(input as never);
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(r.query ?? {})) if (v !== undefined && v !== '') qs.set(k, String(v));
   const headers: Record<string, string> = { [REQUESTED_WITH_HEADER]: 'fetch' };
   if (req.headers.cookie) headers.cookie = req.headers.cookie;
   if (req.session) headers[CSRF_HEADER] = req.session.csrfToken;
-  const res = await app.inject({
-    method: tool.route.method,
-    url: `${r.url}${qs.size ? `?${qs}` : ''}`,
-    headers: r.body !== undefined ? { ...headers, 'content-type': 'application/json' } : headers,
-    payload: r.body !== undefined ? JSON.stringify(r.body) : undefined,
-    remoteAddress: req.ip,
-  });
-  let body: unknown;
-  try {
-    body = res.json();
-  } catch {
-    body = res.body;
-  }
-  const ok = res.statusCode < 400;
-  const content = ok ? compactResult(body ?? { ok: true }) : `${res.statusCode}: ${(body as { error?: string } | null)?.error ?? 'Request failed'}`;
+  const { ok, content } = await callTool(app, tool, input, { headers, ip: req.ip });
   return { id: '', name: tool.name, content, isError: !ok, ok };
 }
 

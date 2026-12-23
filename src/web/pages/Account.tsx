@@ -5,7 +5,7 @@ import { Alert, Field, LoadError } from '../components/ui';
 import { api, formatDate } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { signInWithPlex } from '../lib/plex';
-import { ApiKeys } from '../components/ApiKeys';
+import { ApiKeys, ConnectAssistant } from '../components/ApiKeys';
 import { ThemePicker } from '../components/ThemePicker';
 import { NotificationPrefs } from '../components/NotificationPrefs';
 import { WatchlistSync } from '../components/WatchlistSync';
@@ -163,6 +163,7 @@ export function AccountPage() {
         </ul>
       </section>
       <ApiKeys />
+      <ConnectAssistant />
     </div>
   );
 }

@@ -2,10 +2,11 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit/log.js';
-import { API_KEY_ACCESS, apiKeys, users } from '../db/schema.js';
+import { API_KEY_ACCESS, API_KEY_SCOPES, apiKeys, ROLES, users } from '../db/schema.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/validate.js';
 import { generateApiKey } from './apikeys.js';
+import { hasRole } from './guard.js';
 import { TITLE_LANGUAGE_CHOICE, titleLanguageOf } from '../library/language.js';
 
 const MAX_KEYS = 20;
@@ -26,7 +27,7 @@ export const THEME_NAMES = [
   'blockbuster',
 ] as const;
 
-const view = (k: typeof apiKeys.$inferSelect) => ({ id: k.id, name: k.name, prefix: k.prefix, access: k.access, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, expiresAt: k.expiresAt, expired: k.expiresAt !== null && k.expiresAt < Date.now() });
+const view = (k: typeof apiKeys.$inferSelect) => ({ id: k.id, name: k.name, prefix: k.prefix, access: k.access, scopes: k.scopes ? (JSON.parse(k.scopes) as string[]) : null, role: k.role, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt, expiresAt: k.expiresAt, expired: k.expiresAt !== null && k.expiresAt < Date.now() });
 
 /** Personal API keys (Account → API keys) and the admin overview. Keys themselves can't reach any of these. */
 export async function apiKeyRoutes(app: FastifyInstance) {
@@ -38,16 +39,30 @@ export async function apiKeyRoutes(app: FastifyInstance) {
 
   app.post('/api/auth/api-keys', { config: { access: 'user' } }, async (req) => {
     if (!app.ctx.settings.get('auth').apiKeysEnabled) throw badRequest('An admin has turned API keys off');
-    const body = parse(z.object({ name: z.string().trim().min(1).max(100), access: z.enum(API_KEY_ACCESS).default('read'), expiresDays: z.number().int().min(1).max(3650).nullable().default(null) }), req.body);
+    const body = parse(
+      z.object({
+        name: z.string().trim().min(1).max(100),
+        access: z.enum(API_KEY_ACCESS).default('read'),
+        expiresDays: z.number().int().min(1).max(3650).nullable().default(null),
+        // Leave out (or null) for every part of the app.
+        scopes: z.array(z.enum(API_KEY_SCOPES)).min(1, 'Pick at least one part of Cinemask').max(API_KEY_SCOPES.length).nullable().default(null),
+        // Act with a lower role than yours, e.g. a manager's key that can only request like a regular user.
+        role: z.enum(ROLES).nullable().default(null),
+      }),
+      req.body,
+    );
+    if (body.role && !hasRole(req.user!.role, body.role)) throw badRequest("A key can't have a higher role than you");
+    const role = body.role === req.user!.role ? null : body.role;
+    const scopes = body.scopes ? JSON.stringify([...new Set(body.scopes)].sort()) : null;
     if (db().select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, req.user!.id)).all().length >= MAX_KEYS) throw badRequest(`You can have up to ${MAX_KEYS} keys. Delete one first.`);
     const { key, prefix, hash } = generateApiKey(app.ctx.secretKey);
     const now = Date.now();
     const row = db()
       .insert(apiKeys)
-      .values({ userId: req.user!.id, name: body.name, prefix, keyHash: hash, access: body.access, createdAt: now, expiresAt: body.expiresDays ? now + body.expiresDays * DAY : null })
+      .values({ userId: req.user!.id, name: body.name, prefix, keyHash: hash, access: body.access, scopes, role, createdAt: now, expiresAt: body.expiresDays ? now + body.expiresDays * DAY : null })
       .returning()
       .get();
-    audit(db(), req, 'api_key.created', { target: body.name, details: { access: body.access, prefix } });
+    audit(db(), req, 'api_key.created', { target: body.name, details: { access: body.access, prefix, scopes: body.scopes, role } });
     return { ...view(row), key };
   });
 
@@ -92,7 +107,7 @@ export async function apiKeyRoutes(app: FastifyInstance) {
       .innerJoin(users, eq(users.id, apiKeys.userId))
       .orderBy(asc(users.username), desc(apiKeys.createdAt))
       .all()
-      .map((r) => ({ ...view(r.k), username: r.username, role: r.role })),
+      .map((r) => ({ ...view(r.k), username: r.username, userRole: r.role })),
   );
 
   app.delete('/api/api-keys/:id', { config: { access: 'admin' } }, async (req) => {
