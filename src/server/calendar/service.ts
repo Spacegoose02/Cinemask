@@ -3,8 +3,7 @@ import type { AppContext } from '../context.js';
 import { libraryItems, media, monitored, monitoredEpisodes } from '../db/schema.js';
 import { refreshEpisodes } from '../arr/monitor.js';
 import { scanFolder } from '../files/service.js';
-import { refreshMetadata } from '../library/service.js';
-import { episodesOnServerFor } from '../library/service.js';
+import { availabilityFor, episodesOnServerFor, refreshMetadata, type AvailabilityInfo } from '../library/service.js';
 
 export type ReleaseType = 'cinema' | 'digital' | 'physical';
 
@@ -38,11 +37,14 @@ export interface CalendarEntry {
   hasFile: boolean;
   /** Shows only: every episode of the show airing that day, so the UI can show "Title +5". */
   episodes?: CalendarEpisode[];
+  /** The title's badge, worked out the same way as on its page and every other poster card. */
+  availability: AvailabilityInfo;
 }
 
 /** Movies and episodes of monitored titles released between start and end (inclusive, YYYY-MM-DD). */
 export function calendar(ctx: AppContext, start: string, end: string): CalendarEntry[] {
-  const entries: CalendarEntry[] = [];
+  // The availability badge is added at the end, for all of them at once.
+  const entries: Omit<CalendarEntry, 'availability'>[] = [];
 
   const movies = ctx.db
     .select({ m: monitored, meta: media })
@@ -113,7 +115,7 @@ export function calendar(ctx: AppContext, start: string, end: string): CalendarE
     if (!finale) return null;
     return lastSeasonOfShow && ended(m.tmdbId) && isLast ? 'series_finale' : 'season_finale';
   };
-  const grouped = new Map<string, CalendarEntry>();
+  const grouped = new Map<string, (typeof entries)[number]>();
   const onServer = episodesOnServerFor(ctx, showTmdbIds);
   for (const { e, m } of eps) {
     const key = `${e.airDate}:${m.id}`;
@@ -129,7 +131,8 @@ export function calendar(ctx: AppContext, start: string, end: string): CalendarE
     entry.monitored = entry.monitored || (m.monitored && e.monitored);
   }
   entries.push(...grouped.values());
-  return entries.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  const avail = { movie: availabilityFor(ctx, 'movie', entries.filter((x) => x.kind === 'movie')), show: availabilityFor(ctx, 'show', entries.filter((x) => x.kind === 'show')) };
+  return entries.map((x) => ({ ...x, availability: avail[x.kind].get(x.tmdbId)! })).sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 }
 
 /**

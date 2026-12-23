@@ -7,6 +7,8 @@ export interface AvailabilityInfo {
   servers: string[];
   /** Bytes on disk as the media server reports it; null when it doesn't say. */
   sizeBytes?: number | null;
+  /** Movies not on the server only: showing in theaters, not out on streaming or disc yet. */
+  inTheaters?: boolean;
 }
 
 /** A media server's name as people know it. */
@@ -27,6 +29,10 @@ export interface MediaCardData {
   /** Library rows behind the card. A title with no TMDB match opens its library page through these. */
   itemIds?: number[];
 }
+
+/** Cards for titles that come from the media servers' own library, so they're on a server by definition. */
+export const onServerCards = <T extends { resolution?: string | null; servers?: string[]; sizeBytes?: number | null; availability?: AvailabilityInfo }>(items: T[]): T[] =>
+  items.map((i) => (i.availability ? i : { ...i, availability: { status: 'on_server', resolution: i.resolution ?? null, servers: i.servers ?? [], sizeBytes: i.sizeBytes ?? null } }));
 
 /** Image URL for a poster value: a TMDB path, an https link, or an image held by Plex/Jellyfin/BingeBandit/the app (proxied). */
 export const poster = (path: string | null | undefined, size: 'w185' | 'w342' | 'w500' | 'w780' | 'original' = 'w342') => {

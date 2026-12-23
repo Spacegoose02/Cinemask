@@ -150,12 +150,29 @@ export function isReleased(kind: MediaKind, dates: { releaseDate?: string | null
   return Boolean(dates.releaseDate && dates.releaseDate <= t);
 }
 
+/** Days a movie with no known digital or disc date still counts as showing in theaters. */
+const THEATER_RUN_DAYS = 60;
+
+/**
+ * Is the movie showing in theaters now: out in cinemas, not yet on streaming or disc. With no digital or
+ * disc date known it counts for THEATER_RUN_DAYS after the theatrical date, so an old movie isn't "in theaters".
+ */
+export function isInTheaters(dates: { releaseDate?: string | null; digitalRelease?: string | null; physicalRelease?: string | null }): boolean {
+  const t = today();
+  if (!dates.releaseDate || dates.releaseDate > t) return false;
+  const later = [dates.digitalRelease, dates.physicalRelease].filter((d): d is string => Boolean(d));
+  if (later.length) return later.every((d) => d > t);
+  return Date.parse(t) - Date.parse(dates.releaseDate) <= THEATER_RUN_DAYS * 86_400_000;
+}
+
 export interface AvailabilityInfo {
   status: Availability;
   resolution: string | null;
   servers: ServerType[];
   /** Bytes on disk, as the media servers report it. On two servers it's the bigger copy, not both added up, as they usually share the files. */
   sizeBytes: number | null;
+  /** Movies not on the server only: it's showing in theaters and not out on streaming or disc yet. */
+  inTheaters?: boolean;
 }
 
 /** The biggest known size, or null when none is known. */
@@ -193,8 +210,10 @@ export function availabilityFor(ctx: AppContext, kind: MediaKind, items: { tmdbI
       }
       out.set(item.tmdbId, { status: 'on_server', resolution, servers: [...new Set(found.map((f) => f.server))], sizeBytes: maxSize(found.map((f) => f.sizeBytes)) });
     } else {
-      const released = isReleased(kind, { releaseDate: m?.releaseDate ?? item.releaseDate, digitalRelease: m?.digitalRelease, physicalRelease: m?.physicalRelease });
-      out.set(item.tmdbId, { status: released ? 'not_on_server' : 'not_available', resolution: null, servers: [], sizeBytes: null });
+      const dates = { releaseDate: m?.releaseDate ?? item.releaseDate, digitalRelease: m?.digitalRelease, physicalRelease: m?.physicalRelease };
+      const info: AvailabilityInfo = { status: isReleased(kind, dates) ? 'not_on_server' : 'not_available', resolution: null, servers: [], sizeBytes: null };
+      if (kind === 'movie' && isInTheaters(dates)) info.inTheaters = true;
+      out.set(item.tmdbId, info);
     }
   }
   return out;
