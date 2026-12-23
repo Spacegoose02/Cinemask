@@ -14,10 +14,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **A Buster chat keeps working after an answer is cut short.** When Claude's answer stopped in the middle of a tool call, every later message in that chat failed.
 
 ### Added
+- **Pick the quality when adding a movie or show.** **Download**, **Request** and **Monitor only** on title cards and pages now ask which quality profile to use, starting on the default. A person's pick is kept on their request and preselected when a manager approves it, and 4K profiles need the 4K permission.
 - **For you: recommendations from what you love.** A new **For you** page recommends movies and shows starting from your favorites (titles you rated four or five stars, plus your watchlist), titles you pick yourself (up to 12, remembered on that device), or one of the shared lists. Titles several favorites point to come first, and each card says which favorites it's because of. Pick movies, shows or both, and hide what's already on the server. **More like this** on every title's page starts from that title.
 - **Ask Buster for picks.** With the assistant turned on (Settings → Assistant), For you can hand the same starting point to Claude or your Ollama model, with an optional line about what you're in the mood for. Buster chooses titles with a reason for each, starting from TMDB's candidates, and every pick is matched to a real TMDB title before it shows, so made-up titles never appear. Age limits, the language setting and the assistant's lowest role all apply, and asks are rate limited. Buster's chat can also recommend from favorites, a list or named titles, and list the shared lists.
 - **Use Cinemask from Claude and other AI assistants.** Claude Desktop, Claude Code and any assistant that speaks MCP can connect to `/api/mcp` with an API key and use Buster's tools: search, request, movie nights, and for managers the download and import tools. An assistant only sees the tools its key could use, every call goes through the same permission checks as the rest of the API, and changes it makes show in the activity log with the key's name. **Account → Connect an AI assistant** has copy-ready setup, admins can turn it off in Settings → API, and [docs/ai-assistants.md](docs/ai-assistants.md) explains it all.
 - **API keys with limits.** A new key can be kept to some parts of Cinemask (library and discover, requests and issues, family, downloads and files, books, music and YouTube), and a manager's or admin's key can act as a lower role. Settings → API shows each key's limits.
+
+### Changed
+- Dependencies updated to their latest minor and patch versions.
 
 ## [0.52.0] - 2026-12-19
 
