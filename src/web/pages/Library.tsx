@@ -8,7 +8,7 @@ import { MatchPicker } from '../components/MatchPicker';
 import { MediaGrid } from '../components/media';
 import { api, hasRole } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { MediaKind } from '../lib/media';
+import { onServerCards, type MediaKind } from '../lib/media';
 import { t } from '../lib/i18n';
 
 interface LibraryResponse {
@@ -142,7 +142,7 @@ export function LibraryPage() {
         <div className="card text-sm text-muted">{t('Nothing here yet. An admin can connect BingeBandit, Plex, Jellyfin or Emby in Settings → Media servers.')}</div>
       )}
       <MediaGrid
-        items={lib.data?.items ?? []}
+        items={onServerCards(lib.data?.items ?? [])}
         extra={
           isManager
             ? (i) => (

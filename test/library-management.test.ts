@@ -239,11 +239,12 @@ describe('file management, calendar and health', () => {
     await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false });
     await owner.req('POST', '/api/monitored', { kind: 'show', tmdbId: 82728, search: false });
     const cal = (start: string, end: string) => kid.req('GET', `/api/calendar?start=${start}&end=${end}`).then((r) => r.json());
-    expect((await cal('2015-04-01', '2015-04-30'))[0].hasFile).toBe(false);
-    expect((await cal('2018-09-01', '2018-10-31'))[0].hasFile).toBe(false);
+    expect((await cal('2015-04-01', '2015-04-30'))[0]).toMatchObject({ hasFile: false, availability: { status: 'not_on_server' } });
+    expect((await cal('2018-09-01', '2018-10-31'))[0]).toMatchObject({ hasFile: false, availability: { status: 'not_on_server' } });
     // In another library on the server (a Christmas one, say), not in Cinemask's movies folder.
     t.app.ctx.db.insert(libraryItems).values({ server: 'plex', externalKey: 'xmas-1', kind: 'movie', tmdbId: 116149, title: 'Paddington', resolution: '720p' }).run();
-    expect(await cal('2015-04-01', '2015-04-30')).toEqual([expect.objectContaining({ title: 'Paddington', hasFile: true })]);
+    // Each entry carries the same badge as the title's page, so Home's "Upcoming" cards don't guess "On server".
+    expect(await cal('2015-04-01', '2015-04-30')).toEqual([expect.objectContaining({ title: 'Paddington', hasFile: true, availability: expect.objectContaining({ status: 'on_server', servers: ['plex'] }) })]);
     const show = t.app.ctx.db.insert(libraryItems).values({ server: 'jellyfin', externalKey: 'bluey', kind: 'show', tmdbId: 82728, title: 'Bluey' }).returning().get();
     t.app.ctx.db.insert(libraryEpisodes).values({ libraryItemId: show.id, season: 1, episode: 1 }).run();
     const [day] = await cal('2018-09-01', '2018-10-31');
