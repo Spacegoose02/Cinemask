@@ -22,6 +22,11 @@ export interface StepResult {
   calls: ToolCall[];
   /** Why the model stopped, when it wasn't a normal end or a tool call. */
   problem?: 'refused' | 'too_long';
+  /**
+   * Tool calls left in the message that won't run, because the answer stopped (cut short or refused)
+   * before the call was finished. Each still needs a result, or Claude refuses every later message.
+   */
+  unanswered?: ToolCall[];
 }
 
 /**
@@ -74,9 +79,11 @@ export function anthropicProvider(apiKey: string, model: string): ChatProvider {
         .map((b) => b.text)
         .join('\n')
         .trim();
-      const calls = res.stop_reason === 'tool_use' ? res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input })) : [];
+      const uses = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input }));
+      const calls = res.stop_reason === 'tool_use' ? uses : [];
+      const unanswered = res.stop_reason === 'tool_use' ? [] : uses;
       const problem = res.stop_reason === 'refusal' ? 'refused' : res.stop_reason === 'max_tokens' ? 'too_long' : undefined;
-      return { message: { role: 'assistant', content: res.content }, text, calls, problem };
+      return { message: { role: 'assistant', content: res.content }, text, calls, problem, ...(unanswered.length ? { unanswered } : {}) };
     },
   };
 }

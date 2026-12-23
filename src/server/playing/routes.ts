@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { audit } from '../audit/log.js';
 import { plays } from '../db/schema.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { mediaServers } from '../library/service.js';
 import { upstream } from '../library/routes.js';
 import { nowPlaying, recentlyWatched, trackPlays, watchStats } from './service.js';
@@ -14,7 +14,7 @@ export async function playingRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
 
   app.get('/api/playing', { config: { access: 'manager' } }, async (req) => {
-    const { fresh } = parse(z.object({ fresh: z.coerce.boolean().default(false) }), req.query);
+    const { fresh } = parse(z.object({ fresh: queryBool(false) }), req.query);
     if (fresh) await trackPlays(ctx);
     return { sessions: nowPlaying(ctx), servers: mediaServers(ctx).filter((s) => s.client.sessions).map((s) => s.server) };
   });

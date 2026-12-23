@@ -7,7 +7,7 @@ import { hasRole } from '../auth/guard.js';
 import { absItems, BOOK_FORMATS, BOOK_STATUSES, bookbanditItems, books } from '../db/schema.js';
 import { lookupPodcast, searchPodcasts, topPodcasts } from '../integrations/itunes.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { absClient, absMatch, annotate, bookBanditClient, bookBanditMatch, getBook, openLibrary, startBookDownload, syncAudiobookshelf, syncBookBandit } from './service.js';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -39,7 +39,7 @@ export async function bookRoutes(app: FastifyInstance) {
 
   // ---------------- Requests ----------------
   app.get('/api/books', { config: { access: 'user' } }, async (req) => {
-    const q = parse(z.object({ status: z.enum([...BOOK_STATUSES, 'all']).default('all'), mine: z.coerce.boolean().default(false) }), req.query);
+    const q = parse(z.object({ status: z.enum([...BOOK_STATUSES, 'all']).default('all'), mine: queryBool(false) }), req.query);
     const onlyMine = q.mine || !hasRole(req.user!.role, 'manager');
     return ctx.db
       .select()

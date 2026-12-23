@@ -6,7 +6,7 @@ import { audit } from '../audit/log.js';
 import type { AppContext } from '../context.js';
 import { downloads, media, monitored, monitoredEpisodes, SERIES_TYPES, type MediaKind } from '../db/schema.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { refreshMetadata, tmdbClient } from '../library/service.js';
 import { upstream } from '../library/routes.js';
 import { excludeFromAutoMonitor, monitorTitle, refreshEpisodes, type MonitoredRow } from '../arr/monitor.js';
@@ -350,7 +350,7 @@ export async function compatRoutes(app: FastifyInstance) {
   app.put(`${RADARR}/movie`, write, async (req) => updateMovie(req, parse(z.object({ id: z.number().int().positive() }).passthrough(), req.body).id));
   app.delete(`${RADARR}/movie/:id`, write, async (req) => {
     const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
-    const { deleteFiles } = parse(z.object({ deleteFiles: z.coerce.boolean().default(false) }).passthrough(), req.query);
+    const { deleteFiles } = parse(z.object({ deleteFiles: queryBool(false) }).passthrough(), req.query);
     const r = monitoredRow(ctx, 'movie', id);
     if (deleteFiles) deleteFolder(ctx, r, who(req));
     ctx.db.delete(monitored).where(eq(monitored.id, id)).run();
@@ -447,7 +447,7 @@ export async function compatRoutes(app: FastifyInstance) {
   app.put(`${SONARR}/series`, write, async (req) => updateSeries(req, parse(z.object({ id: z.number().int().positive() }).passthrough(), req.body).id));
   app.delete(`${SONARR}/series/:id`, write, async (req) => {
     const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
-    const { deleteFiles } = parse(z.object({ deleteFiles: z.coerce.boolean().default(false) }).passthrough(), req.query);
+    const { deleteFiles } = parse(z.object({ deleteFiles: queryBool(false) }).passthrough(), req.query);
     const r = monitoredRow(ctx, 'show', id);
     if (deleteFiles) deleteFolder(ctx, r, who(req));
     ctx.db.delete(monitored).where(eq(monitored.id, id)).run();

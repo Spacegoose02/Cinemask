@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit/log.js';
 import { badRequest } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { refreshMediaServers } from '../arr/tracker.js';
 import { purge, restore } from '../files/recycle.js';
 import { diskUse, forgetSizes, freeUp, recycled, rootPaths, suggestions, titleSizes } from './service.js';
@@ -15,7 +15,7 @@ export async function storageRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
 
   app.get('/api/storage', { config: { access: 'manager' } }, async (req) => {
-    const { fresh } = parse(z.object({ fresh: z.coerce.boolean().default(false) }), req.query);
+    const { fresh } = parse(z.object({ fresh: queryBool(false) }), req.query);
     const titles = await titleSizes(ctx, fresh);
     const bin = recycled(ctx);
     return {

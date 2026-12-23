@@ -8,7 +8,7 @@ import { SERIES_TYPES, DOWNLOAD_CLIENT_TYPES, downloadClients, downloads, indexe
 import { quotaFor, requestProgress, streamingFor } from '../requests/rules.js';
 import { approveRequest, openSeasons, submitRequest } from '../requests/submit.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
-import { parse } from '../lib/validate.js';
+import { parse, queryBool } from '../lib/validate.js';
 import { refreshMetadata } from '../library/service.js';
 import { upstream } from '../library/routes.js';
 import { bingeBanditFolders } from './bingebandit-folders.js';
@@ -49,7 +49,7 @@ export async function arrRoutes(app: FastifyInstance) {
   const followedBy = (userId: number) => db().select({ id: requestFollowers.requestId }).from(requestFollowers).where(eq(requestFollowers.userId, userId)).all().map((f) => f.id);
 
   app.get('/api/requests', { config: { access: 'user' } }, async (req) => {
-    const q = parse(z.object({ status: z.enum(['pending', 'approved', 'declined', 'available', 'all']).default('all'), mine: z.coerce.boolean().default(false) }), req.query);
+    const q = parse(z.object({ status: z.enum(['pending', 'approved', 'declined', 'available', 'all']).default('all'), mine: queryBool(false) }), req.query);
     // Users only ever see their own requests and the ones they follow; managers see everyone's.
     const onlyMine = q.mine || !hasRole(req.user!.role, 'manager');
     const following = followedBy(req.user!.id);
@@ -498,7 +498,7 @@ export async function arrRoutes(app: FastifyInstance) {
 
   // ---------------- Downloads ----------------
   app.get('/api/downloads', { config: { access: 'manager' } }, async (req) => {
-    const q = parse(z.object({ history: z.coerce.boolean().default(false) }), req.query);
+    const q = parse(z.object({ history: queryBool(false) }), req.query);
     const active = ['held', 'queued', 'downloading', 'paused', 'completed', 'importing'] as const;
     return db()
       .select()
@@ -516,7 +516,7 @@ export async function arrRoutes(app: FastifyInstance) {
 
   app.delete('/api/downloads/:id', { config: { access: 'manager' } }, async (req) => {
     const { id } = parse(idParam, req.params);
-    const q = parse(z.object({ removeFromClient: z.coerce.boolean().default(true), blocklist: z.coerce.boolean().default(false) }), req.query);
+    const q = parse(z.object({ removeFromClient: queryBool(true), blocklist: queryBool(false) }), req.query);
     const d = db().select().from(downloads).where(eq(downloads.id, id)).get();
     if (!d) throw notFound();
     if (q.removeFromClient && d.clientId && d.downloadId) {

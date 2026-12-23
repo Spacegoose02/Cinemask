@@ -225,7 +225,9 @@ export class AssistantService {
       if (out.problem === 'refused') display.push({ type: 'notice', text: `${ASSISTANT_NAME} can't help with that one.` });
       if (out.problem === 'too_long') display.push({ type: 'notice', text: 'That answer ran too long and was cut short.' });
       if (!out.calls.length) {
-        persist(null);
+        // Calls in an answer that stopped early never run, but their results go with the next message.
+        const unanswered = (out.unanswered ?? []).map((c) => errorResult(c, 'Not run: the answer stopped before this call was finished.'));
+        persist(unanswered.length ? { results: unanswered, waiting: [] } : null);
         return chatView(this.load(chatId)!);
       }
 
