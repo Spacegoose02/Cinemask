@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- **Poster cards no longer say "On server" for titles that aren't.** Cards in Home's **Upcoming** and **My requests** rows had no availability and fell back to "On server". Upcoming now shows the same badge as the title's page, My requests only says "On server" once a request is available, and a card that doesn't know shows no badge instead of guessing.
+
+### Changed
+- **Movies showing in theaters say "In theaters".** A movie that isn't on the server, is out in cinemas and isn't on streaming or disc yet shows "In theaters" on its card and page instead of "Not on server". With no streaming or disc date known it counts for 60 days after the theatrical date.
+
 ## [0.53.0] - 2026-12-23
 
 **Update soon if you use Overseerr, Jellyseerr or LunaSea:** removing a title from them could delete its files from disk. See the first fix below.

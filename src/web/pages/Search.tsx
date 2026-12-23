@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { MediaGrid } from '../components/media';
 import { Alert } from '../components/ui';
 import { api } from '../lib/api';
-import type { MediaCardData } from '../lib/media';
+import { onServerCards, type MediaCardData } from '../lib/media';
 import { useT } from '../lib/i18n';
 
 interface SearchResponse {
@@ -30,7 +30,7 @@ export function SearchPage() {
       {res.data && res.data.library.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-lg font-semibold">{t('In your library')}</h2>
-          <MediaGrid items={res.data.library} />
+          <MediaGrid items={onServerCards(res.data.library)} />
         </section>
       )}
       {res.data && res.data.results.length > 0 && (
