@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, createUser, makeApp, setupOwner } from './helpers.js';
@@ -70,6 +71,24 @@ describe('Radarr- and Sonarr-compatible API', () => {
     expect((await call(key, 'POST', `${S}/command`, { name: 'EpisodeSearch', episodeIds: [eps[0]!.id] })).statusCode).toBe(200);
     expect((await call(key, 'GET', `${S}/calendar?start=2018-09-30&end=2018-10-02`)).json()).toHaveLength(3);
     expect((await call(key, 'PUT', `${S}/series/${series.id}`, { seriesType: 'anime' })).json()).toMatchObject({ seriesType: 'anime' });
+  });
+
+  it('keeps the files when a title is removed with deleteFiles=false, and deletes them with true', async () => {
+    const add = async (tmdbId: number, title: string) =>
+      (await call(key, 'POST', `${R}/movie`, { tmdbId, title, qualityProfileId: 1, rootFolderPath: path.join(t.dir, 'm'), monitored: true, addOptions: { searchForMovie: false } })).json() as { id: number };
+    const folder = path.join(t.dir, 'm', 'Paddington (2014)');
+    const onDisk = (id: number) => t.app.ctx.dbHandle.sqlite.prepare('UPDATE monitored SET path = ? WHERE id = ?').run(folder, id);
+    const movie = { ...(await add(116149, 'Paddington')), path: folder };
+    onDisk(movie.id);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'Paddington (2014).mkv'), 'video');
+    expect((await call(key, 'DELETE', `${R}/movie/${movie.id}?deleteFiles=false&addImportExclusion=false`)).statusCode).toBe(200);
+    expect(fs.existsSync(path.join(movie.path, 'Paddington (2014).mkv'))).toBe(true);
+    const again = await add(116149, 'Paddington');
+    onDisk(again.id);
+    expect((await call(key, 'DELETE', `${R}/movie/${again.id}?deleteFiles=true`)).statusCode).toBe(200);
+    expect(fs.existsSync(path.join(movie.path, 'Paddington (2014).mkv'))).toBe(false);
+    expect((await call(key, 'DELETE', `${R}/movie/${again.id}?deleteFiles=maybe`)).statusCode).toBe(400);
   });
 
   it('needs a manager’s API key, and a read-only key can’t change anything', async () => {

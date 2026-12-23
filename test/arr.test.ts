@@ -987,6 +987,17 @@ describe('request → download → import', () => {
     expect(grabbed()[0]).toBe('Paddington.2014.1080p.BluRay.x264-SPARKS');
   });
 
+  it('removing a download with blocklist=false does not blocklist it; blocklist=true does', async () => {
+    await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, profileId: await profileId('Any'), search: true });
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    const blocked = () => t.app.ctx.dbHandle.sqlite.prepare('SELECT release_title AS title FROM blocklist').all();
+    expect((await owner.req('DELETE', '/api/downloads/1?removeFromClient=false&blocklist=false')).statusCode).toBe(200);
+    expect(blocked()).toEqual([]);
+    expect((await owner.req('GET', '/api/downloads?history=true')).json().find((d: { id: number }) => d.id === 1).status).toBe('removed');
+    expect((await owner.req('DELETE', '/api/downloads/1?removeFromClient=false&blocklist=true')).statusCode).toBe(200);
+    expect(blocked()).toEqual([{ title: 'Paddington.2014.1080p.BluRay.x264-SPARKS' }]);
+  });
+
   it('a failed download is blocklisted and another release is tried', async () => {
     await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, profileId: await profileId('Any'), search: true });
     await vi.waitFor(() => expect(added).toHaveLength(1));
