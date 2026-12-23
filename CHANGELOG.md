@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **For you: recommendations from what you love.** A new **For you** page recommends movies and shows starting from your favorites (titles you rated four or five stars, plus your watchlist), titles you pick yourself (up to 12, remembered on that device), or one of the shared lists. Titles several favorites point to come first, and each card says which favorites it's because of. Pick movies, shows or both, and hide what's already on the server. **More like this** on every title's page starts from that title.
+- **Ask Buster for picks.** With the assistant turned on (Settings → Assistant), For you can hand the same starting point to Claude or your Ollama model, with an optional line about what you're in the mood for. Buster chooses titles with a reason for each, starting from TMDB's candidates, and every pick is matched to a real TMDB title before it shows, so made-up titles never appear. Age limits, the language setting and the assistant's lowest role all apply, and asks are rate limited. Buster's chat can also recommend from favorites, a list or named titles, and list the shared lists.
+
 ## [0.52.0] - 2026-12-19
 
 ### Added

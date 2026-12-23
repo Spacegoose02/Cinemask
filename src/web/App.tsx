@@ -20,6 +20,7 @@ const CalendarPage = lazyPage(() => import('./pages/Calendar'), 'CalendarPage');
 const CollectionDetailPage = lazyPage(() => import('./pages/Collections'), 'CollectionDetailPage');
 const CollectionsPage = lazyPage(() => import('./pages/Collections'), 'CollectionsPage');
 const DiscoverPage = lazyPage(() => import('./pages/Discover'), 'DiscoverPage');
+const ForYouPage = lazyPage(() => import('./pages/ForYou'), 'ForYouPage');
 const ListDetailPage = lazyPage(() => import('./pages/Lists'), 'ListDetailPage');
 const ListsPage = lazyPage(() => import('./pages/Lists'), 'ListsPage');
 const AccountPage = lazyPage(() => import('./pages/Account'), 'AccountPage');
@@ -95,6 +96,7 @@ export function App() {
             <Route path="/developer" element={<ApiDocsPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/for-you" element={<ForYouPage />} />
             <Route path="/lists" element={<ListsPage />} />
             <Route path="/lists/:id" element={<ListDetailPage />} />
             <Route path="/collections" element={<CollectionsPage />} />

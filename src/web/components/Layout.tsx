@@ -78,6 +78,9 @@ export function Layout({ children }: { children: ReactNode }) {
       <NavLink to="/discover" className={linkClass}>
         {t('Discover')}
       </NavLink>
+      <NavLink to="/for-you" className={linkClass}>
+        {t('For you')}
+      </NavLink>
       <NavLink to="/collections" className={linkClass}>
         {t('Collections')}
       </NavLink>

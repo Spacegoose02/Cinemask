@@ -163,6 +163,11 @@ export class TmdbClient {
     return this.get<Paged<TmdbSearchResult>>(`/${kind}/${id}/recommendations`, {}, 24 * 60 * 60 * 1000);
   }
 
+  /** Titles TMDB finds alike by genre and keywords. Used when a title has few recommendations. */
+  similar(kind: 'movie' | 'tv', id: number) {
+    return this.get<Paged<TmdbSearchResult>>(`/${kind}/${id}/similar`, {}, 24 * 60 * 60 * 1000);
+  }
+
   upcomingMovies(page = 1) {
     return this.get<Paged<TmdbSearchResult>>('/movie/upcoming', { page, region: this.region });
   }
