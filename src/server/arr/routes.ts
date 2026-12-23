@@ -24,7 +24,7 @@ import { applyGuideProfile, forgetGuideCache, formatsFor, loadGuide, syncLinkedP
 import { autoSearch, confirmHeld, defaultMaxSize, explainedSearch, grab, MANUAL_TYPES, manualSearch, maxSizeFor, rememberedManual, rememberedRelease, searchMonitored, upgradeSearch } from './search.js';
 import { openSecret, sealSecret } from './secrets.js';
 import { failDownload, liveStats, refreshMediaServers } from './tracker.js';
-import { deleteImportable, importFolders, listImportable, manualImportStatus, startManualImport } from './manual.js';
+import { BULK_MAX, bulkImportStatus, deleteImportable, importFolders, listImportable, manualImportStatus, startBulkImport, startManualImport } from './manual.js';
 import { SWEEP_WAIT, sweepDownloads, sweepStatus } from './sweep.js';
 import { assertRoot, linkDestinations, listRoots } from './roots.js';
 import { bulkSearchRunning, missingTitles, searchAllMissing } from './rss.js';
@@ -657,6 +657,45 @@ export async function arrRoutes(app: FastifyInstance) {
   app.get('/api/manual-import/status/:id', { config: { access: 'manager' } }, async (req) => {
     const { id } = parse(idParam, req.params);
     const s = manualImportStatus(id);
+    if (!s) throw notFound('No import with that id is running or finished recently');
+    return s;
+  });
+
+  // Import whole show: many files of one show at once, each as the episode its name says. A series
+  // takes long to copy, so it always runs in the background and the page follows it through GET.
+  app.post('/api/manual-import/bulk', { config: { access: 'manager', rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = parse(
+      z.object({
+        paths: z.array(z.string().min(1).max(4000)).min(1).max(BULK_MAX),
+        tmdbId: z.number().int().positive(),
+        mode: z.enum(['hardlink', 'copy', 'move']).optional(),
+      }),
+      req.body,
+    );
+    let job: Awaited<ReturnType<typeof startBulkImport>>;
+    try {
+      job = await startBulkImport(ctx, { ...body, userId: req.user!.id });
+    } catch (err) {
+      throw badRequest((err as Error).message);
+    }
+    void job.done.then(
+      (r) => {
+        audit(db(), req, 'download.bulk_import', { target: String(body.tmdbId), details: { files: r.total, imported: r.imported, skipped: r.skipped.length } });
+        if (r.imported) void refreshMediaServers(ctx);
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+      (err: unknown) => {
+        audit(db(), req, 'download.bulk_import_failed', { target: String(body.tmdbId), details: { files: body.paths.length, error: (err as Error).message } });
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+    );
+    reply.code(202);
+    return { id: job.id, total: bulkImportStatus(job.id)!.total };
+  });
+
+  app.get('/api/manual-import/bulk/:id', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(idParam, req.params);
+    const s = bulkImportStatus(id);
     if (!s) throw notFound('No import with that id is running or finished recently');
     return s;
   });
