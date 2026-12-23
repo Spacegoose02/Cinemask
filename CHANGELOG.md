@@ -5,6 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Fixed
+- **Import all matches and importing a single file no longer end in "Gateway Time-out".** Behind a reverse proxy, copying big files to another disk outlasted the proxy's wait (often 60 seconds) and the page showed an error while the import carried on unseen. Both now answer straight away when the copy takes longer than a few seconds, keep importing in the background, and the page shows the result when it's done. Import all matches also shows that it is still running if you leave Downloads → Import and come back.
 - **Poster cards no longer say "On server" for titles that aren't.** Cards in Home's **Upcoming** and **My requests** rows had no availability and fell back to "On server". Upcoming now shows the same badge as the title's page, My requests only says "On server" once a request is available, and a card that doesn't know shows no badge instead of guessing.
 
 ### Changed

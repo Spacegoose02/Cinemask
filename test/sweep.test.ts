@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   forgetSweepFailures,
+  SWEEP_WAIT,
   sweepDownloads,
 } from "../src/server/arr/sweep.js";
 import { Client, createUser, makeApp, setupOwner } from "./helpers.js";
@@ -242,8 +243,33 @@ describe("downloads folder sweep", () => {
 
     const res = await owner.req("POST", "/api/manual-import/sweep", {});
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ imported: 1 });
+    expect(res.json()).toMatchObject({ running: false, imported: 1 });
     expect(tvFiles()).toHaveLength(1);
+  });
+
+  it("answers Import all matches before a long sweep finishes, then reports how it went", async () => {
+    // Behind a reverse proxy a request that waits for minutes of copying ends in "Gateway Time-out".
+    await owner.req("PUT", "/api/settings/media", { importMode: "copy" });
+    for (const ep of ["01", "02"])
+      put(`tv/Bluey.S01E${ep}.1080p.WEB-DL-GRP/Bluey.S01E${ep}.1080p.WEB-DL-GRP.mkv`);
+    const wait = SWEEP_WAIT.ms;
+    SWEEP_WAIT.ms = 0;
+    try {
+      const res = await owner.req("POST", "/api/manual-import/sweep", {});
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toMatchObject({ running: true });
+      // Pressing again meanwhile joins the same run instead of starting another.
+      expect((await owner.req("POST", "/api/manual-import/sweep", {})).statusCode).toBe(202);
+      let status = (await owner.req("GET", "/api/manual-import/sweep")).json();
+      for (let i = 0; status.running && i < 200; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+        status = (await owner.req("GET", "/api/manual-import/sweep")).json();
+      }
+      expect(status).toMatchObject({ running: false, result: { imported: 2 }, error: null });
+      expect(tvFiles()).toHaveLength(2);
+    } finally {
+      SWEEP_WAIT.ms = wait;
+    }
   });
 
   it("lets other work run while it copies a backlog, and never runs twice at once", async () => {
@@ -259,6 +285,7 @@ describe("downloads folder sweep", () => {
     // A second sweep (Import now while the scheduled one runs) waits for the same run.
     expect(sweepDownloads(t.app.ctx, { now: true })).toBe(first);
     const sweep = first.then(() => order.push("sweep"));
+    expect((await owner.req("GET", "/api/manual-import/sweep")).json()).toMatchObject({ running: true });
     await new Promise<void>((r) => setImmediate(r));
     order.push("other work");
     const res = await owner.req("GET", "/api/settings/media");
@@ -266,6 +293,9 @@ describe("downloads folder sweep", () => {
     order.push("request answered");
     await sweep;
     expect(order).toEqual(["other work", "request answered", "sweep"]);
+    // Downloads → Import follows a long sweep through its status, after Import all matches has answered.
+    const after = await owner.req("GET", "/api/manual-import/sweep");
+    expect(after.json()).toMatchObject({ running: false, result: { imported: 3 }, error: null });
     expect(await first).toMatchObject({ imported: 3 });
     // Copied whole (no half-written ".partial" files left), and the downloads keep their copy.
     expect(tvFiles()).toHaveLength(3);
