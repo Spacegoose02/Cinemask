@@ -292,7 +292,7 @@ export function sweepDownloads(
 
 let running: Promise<SweepResult> | null = null;
 
-/** How long Import all matches waits for the sweep before answering that it carries on in the background (tests shorten it). */
+/** How long Import all matches (and a single import) waits before answering that it carries on in the background; tests set 0 to answer at once. */
 export const SWEEP_WAIT = { ms: 15_000 };
 
 export interface SweepStatus {

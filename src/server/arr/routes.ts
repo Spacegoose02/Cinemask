@@ -33,8 +33,9 @@ import { moveToRoot, scanFolder, titleOnDisk } from '../files/service.js';
 import { missingOverview, monitoredOverview } from './overview.js';
 import { recordOutcome } from '../notices/outcomes.js';
 
-/** How a promise settled, or null if it is still going after `ms`. */
+/** How a promise settled, or null if it is still going after `ms` (0 doesn't wait at all). */
 function settledWithin<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false; error: Error } | null> {
+  if (ms <= 0) return Promise.resolve(null);
   return Promise.race([
     p.then(
       (value) => ({ ok: true as const, value }),
