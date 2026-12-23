@@ -24,15 +24,19 @@ const STATUS_STYLE: Record<Availability, string> = {
 export function StatusBadge({
   status,
   resolution,
+  inTheaters,
 }: {
   status: Availability;
   resolution?: string | null;
+  /** A movie that isn't on the server but is showing in theaters says so instead of "Not on server". */
+  inTheaters?: boolean;
 }) {
+  const theaters = inTheaters && (status === "not_on_server" || status === "not_available");
   return (
     <span
       className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[status]}`}
     >
-      {STATUS_LABEL[status]}
+      {theaters ? t("In theaters") : STATUS_LABEL[status]}
       {resolution && <span className="opacity-80">· {resolution}</span>}
     </span>
   );
@@ -169,7 +173,8 @@ export function MediaCard({
   extra?: ReactNode;
 }) {
   const img = poster(item.posterPath);
-  const status = item.availability?.status ?? "on_server";
+  // No availability means the card doesn't know: show no badge rather than guess "On server".
+  const status = item.availability?.status ?? null;
   const size = item.sizeBytes ?? item.availability?.sizeBytes ?? null;
   const body = (
     <div className="group">
@@ -186,12 +191,15 @@ export function MediaCard({
             {item.title}
           </div>
         )}
-        <div className="absolute left-1 top-1">
-          <StatusBadge
-            status={status}
-            resolution={item.availability?.resolution ?? item.resolution}
-          />
-        </div>
+        {status && (
+          <div className="absolute left-1 top-1">
+            <StatusBadge
+              status={status}
+              resolution={item.availability?.resolution ?? item.resolution}
+              inTheaters={item.availability?.inTheaters}
+            />
+          </div>
+        )}
         {item.viewCount ? (
           <span
             className="absolute bottom-1 right-1 rounded bg-success px-1.5 py-0.5 text-[11px] font-medium text-bg"

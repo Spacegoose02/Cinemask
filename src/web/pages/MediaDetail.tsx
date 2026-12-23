@@ -160,7 +160,7 @@ export function MediaDetailPage({
                 <span>{[kind === 'movie' ? 'Movie' : 'Series', m.genres.join(', '), m.runtime ? `${m.runtime} min` : null, m.network].filter(Boolean).join(' · ')}</span>
               </div>
             </div>
-            <StatusBadge status={m.availability.status} resolution={m.availability.resolution} />
+            <StatusBadge status={m.availability.status} resolution={m.availability.resolution} inTheaters={m.availability.inTheaters} />
             {m.overview && <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed">{m.overview}</p>}
             <div className="flex flex-wrap gap-2">
               {(local.data?.length || m.trailerKey) && (

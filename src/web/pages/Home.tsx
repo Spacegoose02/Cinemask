@@ -8,7 +8,7 @@ import { Alert } from '../components/ui';
 import { collectionLibraries, inLibrary } from '../lib/collections';
 import { api, localDay } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { mediaPath, poster, type MediaCardData } from '../lib/media';
+import { mediaPath, onServerCards, poster, type AvailabilityInfo, type MediaCardData } from '../lib/media';
 import { nightWhen, useMovieNights } from './MovieNights';
 import { t } from '../lib/i18n';
 
@@ -72,7 +72,7 @@ function useNames() {
 async function loadRow(r: HomeRow): Promise<Card[]> {
   switch (r.type) {
     case 'recent':
-      return (await api<{ items: Card[] }>(`/api/library/recent?${recentQuery(r)}`)).items;
+      return onServerCards((await api<{ items: Card[] }>(`/api/library/recent?${recentQuery(r)}`)).items);
     case 'trending':
     case 'featured':
       return (await api<{ results: Card[] }>(`/api/discover/trending?kind=${r.type === 'trending' ? r.kind : 'all'}`)).results;
@@ -80,12 +80,15 @@ async function loadRow(r: HomeRow): Promise<Card[]> {
       return (await api<{ results: Card[] }>(`/api/discover/popular?kind=${r.kind}`)).results;
     case 'upcoming': {
       const now = new Date();
-      const entries = await api<{ kind: 'movie' | 'show'; tmdbId: number; title: string; year: number | null; posterPath: string | null }[]>(`/api/calendar?start=${iso(now)}&end=${iso(new Date(now.getTime() + 21 * 864e5))}`);
+      const entries = await api<{ kind: 'movie' | 'show'; tmdbId: number; title: string; year: number | null; posterPath: string | null; availability: AvailabilityInfo }[]>(`/api/calendar?start=${iso(now)}&end=${iso(new Date(now.getTime() + 21 * 864e5))}`);
       const seen = new Set<string>();
-      return entries.filter((e) => !seen.has(`${e.kind}${e.tmdbId}`) && seen.add(`${e.kind}${e.tmdbId}`)).map((e) => ({ ...e, availability: undefined }));
+      return entries.filter((e) => !seen.has(`${e.kind}${e.tmdbId}`) && seen.add(`${e.kind}${e.tmdbId}`));
     }
     case 'requests':
-      return (await api<{ kind: 'movie' | 'show'; tmdbId: number; title: string; year: number | null; posterPath: string | null }[]>('/api/requests?mine=true')).slice(0, 20);
+      // Only "available" is known to be on the server here; the rest get no badge rather than a guess.
+      return (await api<{ kind: 'movie' | 'show'; tmdbId: number; title: string; year: number | null; posterPath: string | null; status: string }[]>('/api/requests?mine=true'))
+        .slice(0, 20)
+        .map(({ status, ...r }) => (status === 'available' ? { ...r, availability: { status: 'on_server' as const, resolution: null, servers: [] } } : r));
     case 'list':
       return (await api<{ items: Card[] }>(`/api/lists/${r.id}/items?limit=30`)).items;
     case 'collection':
