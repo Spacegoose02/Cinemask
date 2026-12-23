@@ -24,14 +24,25 @@ import { applyGuideProfile, forgetGuideCache, formatsFor, loadGuide, syncLinkedP
 import { autoSearch, confirmHeld, defaultMaxSize, explainedSearch, grab, MANUAL_TYPES, manualSearch, maxSizeFor, rememberedManual, rememberedRelease, searchMonitored, upgradeSearch } from './search.js';
 import { openSecret, sealSecret } from './secrets.js';
 import { failDownload, liveStats, refreshMediaServers } from './tracker.js';
-import { deleteImportable, importFolders, listImportable, manualImport } from './manual.js';
-import { sweepDownloads } from './sweep.js';
+import { deleteImportable, importFolders, listImportable, manualImportStatus, startManualImport } from './manual.js';
+import { SWEEP_WAIT, sweepDownloads, sweepStatus } from './sweep.js';
 import { assertRoot, linkDestinations, listRoots } from './roots.js';
 import { bulkSearchRunning, missingTitles, searchAllMissing } from './rss.js';
 import { sanitizeSegment } from './naming.js';
 import { moveToRoot, scanFolder, titleOnDisk } from '../files/service.js';
 import { missingOverview, monitoredOverview } from './overview.js';
 import { recordOutcome } from '../notices/outcomes.js';
+
+/** How a promise settled, or null if it is still going after `ms`. */
+function settledWithin<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false; error: Error } | null> {
+  return Promise.race([
+    p.then(
+      (value) => ({ ok: true as const, value }),
+      (err: unknown) => ({ ok: false as const, error: err as Error }),
+    ),
+    new Promise<null>((r) => setTimeout(() => r(null), ms).unref()),
+  ]);
+}
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const kind = z.enum(MEDIA_KINDS);
@@ -604,7 +615,7 @@ export async function arrRoutes(app: FastifyInstance) {
   // Manual import: files in the downloads or watch folder, matched by hand to a movie or episode.
   app.get('/api/manual-import', { config: { access: 'manager' } }, async () => ({ folders: importFolders(ctx), files: listImportable(ctx) }));
 
-  app.post('/api/manual-import', { config: { access: 'manager' } }, async (req) => {
+  app.post('/api/manual-import', { config: { access: 'manager' } }, async (req, reply) => {
     const body = parse(
       z.object({
         path: z.string().min(1).max(4000),
@@ -616,26 +627,63 @@ export async function arrRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
+    let job: Awaited<ReturnType<typeof startManualImport>>;
     try {
-      const r = await manualImport(ctx, { ...body, userId: req.user!.id });
-      audit(db(), req, 'download.manual_import', { target: body.path, details: { kind: body.kind, tmdbId: body.tmdbId, season: body.season, episodes: body.episodes } });
-      void refreshMediaServers(ctx);
-      return r;
+      job = await startManualImport(ctx, { ...body, userId: req.user!.id });
     } catch (err) {
       throw badRequest((err as Error).message);
     }
+    const details = { kind: body.kind, tmdbId: body.tmdbId, season: body.season, episodes: body.episodes };
+    void job.done.then(
+      () => {
+        audit(db(), req, 'download.manual_import', { target: body.path, details });
+        void refreshMediaServers(ctx);
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+      (err: unknown) => {
+        audit(db(), req, 'download.manual_import_failed', { target: body.path, details: { ...details, error: (err as Error).message } });
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+    );
+    // Like Import all matches: answer with the result when the copy is quick, else let the page follow it.
+    const done = await settledWithin(job.done, SWEEP_WAIT.ms);
+    if (done?.ok) return { running: false, ...done.value };
+    if (done) throw badRequest(done.error.message);
+    reply.code(202);
+    return { running: true, id: job.id };
+  });
+
+  app.get('/api/manual-import/status/:id', { config: { access: 'manager' } }, async (req) => {
+    const { id } = parse(idParam, req.params);
+    const s = manualImportStatus(id);
+    if (!s) throw notFound('No import with that id is running or finished recently');
+    return s;
   });
 
   // Imports now what the downloads sweep would every few minutes, without waiting for files to settle.
-  app.post('/api/manual-import/sweep', { config: { access: 'manager', rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req) => {
-    try {
-      const r = await sweepDownloads(ctx, { now: true });
-      audit(db(), req, 'download.sweep', { details: { ...r } });
-      return r;
-    } catch (err) {
-      throw badRequest((err as Error).message);
-    }
+  // Copying a backlog to another disk can take far longer than a reverse proxy waits (nginx gives up after
+  // 60 s with "Gateway Time-out"), so the sweep runs in the background. A quick one still answers with its
+  // counts; a long one answers { running: true } and the page follows it through GET until it's done.
+  app.post('/api/manual-import/sweep', { config: { access: 'manager', rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const run = sweepDownloads(ctx, { now: true });
+    void run.then(
+      (r) => {
+        audit(db(), req, 'download.sweep', { details: { ...r } });
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+      (err: unknown) => {
+        audit(db(), req, 'download.sweep', { details: { error: (err as Error).message } });
+        ctx.live.publish({ topic: 'manual-import', access: 'manager' });
+      },
+    );
+    const done = await settledWithin(run, SWEEP_WAIT.ms);
+    if (done?.ok) return { running: false, ...done.value };
+    if (done) throw badRequest(done.error.message);
+    reply.code(202);
+    return { running: true, startedAt: sweepStatus().startedAt };
   });
+
+  app.get('/api/manual-import/sweep', { config: { access: 'manager' } }, async () => sweepStatus());
 
   app.post('/api/manual-import/delete', { config: { access: 'manager' } }, async (req) => {
     const { path: file } = parse(z.object({ path: z.string().min(1).max(4000) }), req.body);

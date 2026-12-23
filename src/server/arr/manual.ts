@@ -86,10 +86,37 @@ export function listImportable(ctx: AppContext): ImportableFile[] {
 }
 
 /** Imports one file as the movie or episode picked by hand, monitoring the title if it isn't yet. */
+export type ManualImportResult = ImportResult & { monitoredId: number };
+
 export async function manualImport(
   ctx: AppContext,
-  input: { path: string; kind: MediaKind; tmdbId: number; season?: number; episodes?: number[]; mode?: 'hardlink' | 'copy' | 'move'; userId: number },
-): Promise<ImportResult & { monitoredId: number }> {
+  input: ManualImportInput,
+): Promise<ManualImportResult> {
+  return (await startManualImport(ctx, input)).done;
+}
+
+type ManualImportInput = { path: string; kind: MediaKind; tmdbId: number; season?: number; episodes?: number[]; mode?: 'hardlink' | 'copy' | 'move'; userId: number };
+
+/** How each manual import ended, kept for a while so the page can show the result of one that outlasted its request. */
+const finished = new Map<number, { result: ManualImportResult | null; error: string | null; at: number }>();
+const FINISHED_KEEP_MS = 60 * 60 * 1000;
+
+/** A manual import that is still copying, or how it ended (null once forgotten, or for another download). */
+export function manualImportStatus(id: number): { running: boolean; result: ManualImportResult | null; error: string | null } | null {
+  if (running.has(id)) return { running: true, result: null, error: null };
+  const f = finished.get(id);
+  return f ? { running: false, result: f.result, error: f.error } : null;
+}
+const running = new Set<number>();
+
+/**
+ * Checks the file and the title and records the download, then starts the copy: `done` settles when the
+ * file is in the library. A copy to another disk can take minutes, longer than a reverse proxy waits.
+ */
+export async function startManualImport(
+  ctx: AppContext,
+  input: ManualImportInput,
+): Promise<{ id: number; done: Promise<ManualImportResult> }> {
   const from = importFolders(ctx).find((f) => insideRoot(f.path, input.path));
   if (!from) throw new Error('Only files in the downloads or watch folder can be imported');
   if (!findVideos(input.path).includes(input.path)) throw new Error('That file is gone or is not a video');
@@ -114,18 +141,33 @@ export async function manualImport(
     })
     .returning()
     .get();
-  let result: ImportResult;
-  try {
-    // A held file is Cinemask's own copy, so it moves into the library rather than staying behind.
-    const mode = input.mode ?? (from.name === REVIEW_FOLDER ? 'move' : undefined);
-    result = await importDownload(ctx, dl.id, input.path, { mode, episode, replace: true });
-  } catch (err) {
-    ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, dl.id)).run();
-    throw err;
-  }
-  if (!result.imported.length) throw new Error(result.skipped.join('; ') || 'Nothing was imported');
-  if (from.name === REVIEW_FOLDER) removeEmptyShowFolder(from.path, input.path);
-  return { ...result, monitoredId: row.id };
+  const run = async (): Promise<ManualImportResult> => {
+    let result: ImportResult;
+    try {
+      // A held file is Cinemask's own copy, so it moves into the library rather than staying behind.
+      const mode = input.mode ?? (from.name === REVIEW_FOLDER ? 'move' : undefined);
+      result = await importDownload(ctx, dl.id, input.path, { mode, episode, replace: true });
+    } catch (err) {
+      ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, dl.id)).run();
+      throw err;
+    }
+    if (!result.imported.length) throw new Error(result.skipped.join('; ') || 'Nothing was imported');
+    if (from.name === REVIEW_FOLDER) removeEmptyShowFolder(from.path, input.path);
+    return { ...result, monitoredId: row.id };
+  };
+  running.add(dl.id);
+  const done = run();
+  const settle = (result: ManualImportResult | null, error: string | null) => {
+    running.delete(dl.id);
+    const now = Date.now();
+    for (const [id, f] of finished) if (now - f.at > FINISHED_KEEP_MS) finished.delete(id);
+    finished.set(dl.id, { result, error, at: now });
+  };
+  done.then(
+    (r) => settle(r, null),
+    (err: unknown) => settle(null, (err as Error).message),
+  );
+  return { id: dl.id, done };
 }
 
 /** Drops a show's folder in the review folder once nothing is left in it to review. */

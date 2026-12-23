@@ -320,7 +320,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   }),
   tool({
     name: 'import_finished_downloads',
-    description: 'Run the downloads sweep now: imports finished downloads left in the downloads folder that match monitored titles.',
+    description: 'Run the downloads sweep now: imports finished downloads left in the downloads folder that match monitored titles. Answers with the counts, or with running: true when big copies keep it going in the background (the result then shows in Downloads → Import).',
     parameters: obj({}),
     input: z.object({}),
     route: { method: 'POST', url: '/api/manual-import/sweep' },

@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- **Import all matches and importing a single file no longer end in "Gateway Time-out".** Behind a reverse proxy, copying big files to another disk outlasted the proxy's wait (often 60 seconds) and the page showed an error while the import carried on unseen. Both now answer straight away when the copy takes longer than a few seconds, keep importing in the background, and the page shows the result when it's done. Import all matches also shows that it is still running if you leave Downloads → Import and come back.
+
 ## [0.53.0] - 2026-12-23
 
 **Update soon if you use Overseerr, Jellyseerr or LunaSea:** removing a title from them could delete its files from disk. See the first fix below.

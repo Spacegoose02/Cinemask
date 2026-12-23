@@ -271,13 +271,45 @@ export function sweepDownloads(
   opts: { now?: boolean } = {},
 ): Promise<SweepResult> {
   // One sweep at a time: Import now while the scheduled one runs waits for that one instead of racing it.
-  running ??= sweep(ctx, opts).finally(() => {
-    running = null;
-  });
+  if (!running) {
+    const startedAt = Date.now();
+    status = { ...status, running: true, startedAt };
+    running = sweep(ctx, opts).then(
+      (result) => {
+        status = { running: false, startedAt, finishedAt: Date.now(), result, error: null };
+        return result;
+      },
+      (err: unknown) => {
+        status = { running: false, startedAt, finishedAt: Date.now(), result: null, error: (err as Error).message };
+        throw err;
+      },
+    ).finally(() => {
+      running = null;
+    });
+  }
   return running;
 }
 
 let running: Promise<SweepResult> | null = null;
+
+/** How long Import all matches waits for the sweep before answering that it carries on in the background (tests shorten it). */
+export const SWEEP_WAIT = { ms: 15_000 };
+
+export interface SweepStatus {
+  running: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** The last finished sweep's counts (scheduled or by hand), or null if it failed or none has run. */
+  result: SweepResult | null;
+  error: string | null;
+}
+
+let status: SweepStatus = { running: false, startedAt: null, finishedAt: null, result: null, error: null };
+
+/** Whether a sweep is running now, and how the last one went: Downloads → Import shows it while a long one copies. */
+export function sweepStatus(): SweepStatus {
+  return { ...status };
+}
 
 /** Lets requests in between releases, so a long backlog never holds the server up. */
 const breather = () => new Promise<void>((r) => setImmediate(r));

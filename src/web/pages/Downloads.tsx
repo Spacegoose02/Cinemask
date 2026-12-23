@@ -268,10 +268,22 @@ function ImportDialog({ file, onDone, onClose }: { file: ImportableFile; onDone:
     .filter((n) => Number.isInteger(n) && n >= 0);
   const send = async (tmdbId: number) => {
     const body = { path: file.path, kind, tmdbId, ...(kind === 'show' ? { season, episodes: eps } : {}), ...(mode ? { mode } : {}) };
-    const r = await api<{ imported: string[]; skipped: string[] }>('/api/manual-import', { body });
-    onDone(`Imported to ${r.imported.join(', ')}${r.skipped.length ? `. Skipped: ${r.skipped.join('; ')}` : ''}`);
+    type Done = { imported: string[]; skipped: string[] };
+    const r = await api<({ running: false } & Done) | { running: true; id: number }>('/api/manual-import', { body });
+    let done: Done;
+    if (r.running) {
+      // A big copy to another disk outlasts the request: it carries on in the background and this follows it.
+      let s: { running: boolean; result: Done | null; error: string | null };
+      do {
+        await new Promise((ok) => setTimeout(ok, 3000));
+        s = await api(`/api/manual-import/status/${r.id}`);
+      } while (s.running);
+      if (!s.result) throw new Error(s.error ?? 'Nothing was imported');
+      done = s.result;
+    } else done = r;
+    onDone(`Imported to ${done.imported.join(', ')}${done.skipped.length ? `. Skipped: ${done.skipped.join('; ')}` : ''}`);
   };
-  if (picking) return <MatchPicker kind={kind} title={file.guess.title} heading={`Which ${kind === 'movie' ? 'movie' : 'show'} is ${file.name}?`} busyText="Importing… a big file can take a minute." onPick={send} onClose={onClose} />;
+  if (picking) return <MatchPicker kind={kind} title={file.guess.title} heading={`Which ${kind === 'movie' ? 'movie' : 'show'} is ${file.name}?`} busyText="Importing… a big file can take a few minutes to copy." onPick={send} onClose={onClose} />;
   return (
     <Modal title={`Import ${file.name}`} onClose={onClose}>
       <div className="space-y-3">
@@ -313,6 +325,20 @@ function ImportDialog({ file, onDone, onClose }: { file: ImportableFile; onDone:
 }
 
 /** Files in the downloads and watch folders that can be imported by hand, e.g. ones that got stuck. */
+interface SweepCounts {
+  imported: number;
+  held: number;
+  cleaned: number;
+}
+
+interface SweepStatus {
+  running: boolean;
+  startedAt: number | null;
+  finishedAt: number | null;
+  result: SweepCounts | null;
+  error: string | null;
+}
+
 function ManualImport() {
   const qc = useQueryClient();
   const [showImported, setShowImported] = useState(false);
@@ -333,24 +359,49 @@ function ManualImport() {
       setMsg({ kind: 'error', text: (err as Error).message });
     }
   };
-  const [sweeping, setSweeping] = useState(false);
+  // A long sweep (copying a backlog to another disk) carries on in the background on the server; while it
+  // runs, this follows it so the result still shows here, even after leaving the page and coming back.
+  const [following, setFollowing] = useState(false);
+  const status = useQuery({
+    queryKey: ['manual-import', 'sweep'],
+    queryFn: () => api<SweepStatus>('/api/manual-import/sweep'),
+    refetchInterval: (q) => (!following && q.state.data?.running ? 3000 : false),
+  });
+  const sweeping = following || !!status.data?.running;
+  const showResult = (r: SweepCounts) => {
+    const parts = [
+      `${r.imported === 1 ? '1 file' : `${r.imported} files`} imported`,
+      r.held ? `${r.held} waiting in Needs review` : null,
+      r.cleaned ? `${r.cleaned === 1 ? '1 emptied folder' : `${r.cleaned} emptied folders`} removed` : null,
+    ].filter(Boolean);
+    setMsg({ kind: 'success', text: `${parts.join(', ')}. Files that don't match a movie or show you monitor stay here to import by hand.` });
+  };
   const sweep = async () => {
     setMsg(null);
-    setSweeping(true);
+    setFollowing(true);
     try {
-      const r = await api<{ imported: number; held: number; cleaned: number }>('/api/manual-import/sweep', { body: {} });
-      const parts = [
-        `${r.imported === 1 ? '1 file' : `${r.imported} files`} imported`,
-        r.held ? `${r.held} waiting in Needs review` : null,
-        r.cleaned ? `${r.cleaned === 1 ? '1 emptied folder' : `${r.cleaned} emptied folders`} removed` : null,
-      ].filter(Boolean);
-      setMsg({ kind: 'success', text: `${parts.join(', ')}. Files that don't match a movie or show you monitor stay here to import by hand.` });
+      const r = await api<({ running: false } & SweepCounts) | { running: true }>('/api/manual-import/sweep', { body: {} });
+      if (r.running) {
+        setMsg({ kind: 'success', text: 'Importing in the background. Big files take a while to copy; the result shows here when it finishes, and you can leave this page meanwhile.' });
+        const check = async () => {
+          const res = await status.refetch();
+          if (res.isError) throw res.error;
+          return res.data;
+        };
+        let s = await check();
+        while (!s || s.running) {
+          await new Promise((done) => setTimeout(done, 3000));
+          s = await check();
+        }
+        if (s.result) showResult(s.result);
+        else if (s.error) setMsg({ kind: 'error', text: s.error });
+      } else showResult(r);
       await qc.invalidateQueries({ queryKey: ['manual-import'] });
       await qc.invalidateQueries({ queryKey: ['downloads'] });
     } catch (err) {
       setMsg({ kind: 'error', text: (err as Error).message });
     } finally {
-      setSweeping(false);
+      setFollowing(false);
     }
   };
   return (

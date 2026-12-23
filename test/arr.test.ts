@@ -9,6 +9,7 @@ import { trackDownloads } from '../src/server/arr/tracker.js';
 import { importDownload } from '../src/server/arr/importer.js';
 import { forgetWatchFailures, scanWatchFolder } from '../src/server/arr/watch.js';
 import { rssSync } from '../src/server/arr/rss.js';
+import { SWEEP_WAIT } from '../src/server/arr/sweep.js';
 import { maxSizeFor } from '../src/server/arr/search.js';
 import { ensureMedia } from '../src/server/library/service.js';
 import { Client, createUser, makeApp, setupOwner } from './helpers.js';
@@ -545,6 +546,24 @@ describe('request → download → import', () => {
     expect(fs.existsSync(ep)).toBe(true);
     const history = (await owner.req('GET', '/api/downloads?history=true')).json();
     expect(history.filter((d: { indexer: string; status: string }) => d.indexer === 'Manual import' && d.status === 'imported')).toHaveLength(2);
+
+    // A copy that outlasts the wait (a big file to another disk, behind a proxy that gives up) answers
+    // straight away and carries on; the page follows it until it's in the library.
+    const ep2 = path.join(dl, 'bluey-second.mkv');
+    fs.writeFileSync(ep2, 'episode two');
+    const wait = SWEEP_WAIT.ms;
+    SWEEP_WAIT.ms = 0;
+    try {
+      const slow = await owner.req('POST', '/api/manual-import', { path: ep2, kind: 'show', tmdbId: 82728, season: 1, episodes: [2], mode: 'copy' });
+      expect(slow.statusCode).toBe(202);
+      const { id } = slow.json();
+      expect((await kid.req('GET', `/api/manual-import/status/${id}`)).statusCode).toBe(403);
+      await vi.waitFor(async () => expect((await owner.req('GET', `/api/manual-import/status/${id}`)).json()).toMatchObject({ running: false, error: null, result: { imported: [expect.stringContaining('S01E02')] } }));
+      expect(fs.readdirSync(path.join(media, 'tv', 'Bluey (2018)', 'Season 1'))).toHaveLength(2);
+    } finally {
+      SWEEP_WAIT.ms = wait;
+    }
+    expect((await owner.req('GET', '/api/manual-import/status/99999')).statusCode).toBe(404);
   });
 
   it('a finished download the client never gives a folder for fails after a while instead of sitting there', async () => {
