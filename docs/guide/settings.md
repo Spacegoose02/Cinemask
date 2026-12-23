@@ -40,7 +40,7 @@ Health checks every connection, the media and downloads folders, disk space, har
 
 ![API reference](../screenshots/api-docs.webp)
 
-Each person can make API keys under Account → API keys, and admins see them all under Settings → API. The full reference, generated from the app itself, is at **/developer** (and `/api/openapi.json` for Postman or Swagger). See [API](../api.md) and [Home Assistant](../home-assistant.md).
+Each person can make API keys under Account → API keys, and admins see them all under Settings → API. The full reference, generated from the app itself, is at **/developer** (and `/api/openapi.json` for Postman or Swagger). See [API](../api.md) and [Home Assistant](../home-assistant.md). **Allow AI assistants** lets Claude Desktop, Claude Code and other MCP assistants connect with someone's key (see [AI assistants](../ai-assistants.md)).
 
 ## Backups
 

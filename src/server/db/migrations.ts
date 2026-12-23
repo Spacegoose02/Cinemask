@@ -1192,6 +1192,14 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       ALTER TABLE monitored ADD COLUMN auto_quality INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    id: 47,
+    name: 'api keys limited to parts of the app or a lower role',
+    sql: `
+      ALTER TABLE api_keys ADD COLUMN scopes TEXT;
+      ALTER TABLE api_keys ADD COLUMN role TEXT;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

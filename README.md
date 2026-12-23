@@ -45,7 +45,8 @@ The **[user guide](docs/guide/README.md)** walks through every page with more sc
 - **Lists** from mdblist, TMDB, saved Discover searches and CSV exports (Yamtrack, IMDb, Letterboxd), with optional auto-download.
 - **Books**: downloads through Shelfmark or your indexers, imported into Audiobookshelf's folder layout.
 - **Health** checks for every connection, disk space, hardlinks, failed downloads and backups.
-- An **API** with per-user keys, an OpenAPI description, and **Home Assistant** sensors and webhooks.
+- An **API** with per-user keys (read-only, kept to some parts of the app, or acting as a lower role), an OpenAPI description, and **Home Assistant** sensors and webhooks.
+- **AI assistants** like Claude Desktop and Claude Code can use Cinemask over MCP, with only what their key allows.
 
 **Security first**
 - Three roles (User, Manager, Admin) checked on every request, deny by default.
@@ -77,7 +78,7 @@ services:
 
 Open `http://<server>:7979` and create the owner account. On Unraid, add the template `https://raw.githubusercontent.com/Spacegoose02/cinemask/main/unraid/cinemask.xml`.
 
-**Guides:** [User guide](docs/guide/README.md) · [Install and first run](docs/install.md) · [Reverse proxy](docs/reverse-proxy.md) · [Single sign-on](docs/sso.md) · [Home Assistant](docs/home-assistant.md) · [API](docs/api.md) · [Unraid](docs/unraid.md) · [Changelog](CHANGELOG.md)
+**Guides:** [User guide](docs/guide/README.md) · [Install and first run](docs/install.md) · [Reverse proxy](docs/reverse-proxy.md) · [Single sign-on](docs/sso.md) · [Home Assistant](docs/home-assistant.md) · [API](docs/api.md) · [AI assistants](docs/ai-assistants.md) · [Unraid](docs/unraid.md) · [Changelog](CHANGELOG.md)
 
 ## Development
 

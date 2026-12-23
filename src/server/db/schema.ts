@@ -709,6 +709,8 @@ export const bookbanditItems = sqliteTable('bookbandit_items', {
 });
 
 export const API_KEY_ACCESS = ['read', 'full'] as const;
+/** Parts of the app a key can be limited to (auth/apikeys.ts says which routes each covers). */
+export const API_KEY_SCOPES = ['library', 'requests', 'family', 'downloads', 'books'] as const;
 
 export const apiKeys = sqliteTable(
   'api_keys',
@@ -721,6 +723,8 @@ export const apiKeys = sqliteTable(
     prefix: text('prefix').notNull(), // first characters, shown so people can tell keys apart
     keyHash: text('key_hash').notNull().unique(), // scrypt of the key, salted from the instance key; the key itself is never stored
     access: text('access', { enum: API_KEY_ACCESS }).notNull(),
+    scopes: text('scopes'), // JSON array of API_KEY_SCOPES the key is limited to; null means every part of the app
+    role: text('role', { enum: ROLES }), // the highest role the key acts with; null means its owner's current role
     createdAt: integer('created_at').notNull(),
     lastUsedAt: integer('last_used_at'),
     expiresAt: integer('expires_at'),

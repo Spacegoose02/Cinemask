@@ -72,7 +72,7 @@ Books, audiobooks, podcasts and music have their own pages when an admin has con
 - **Appearance**: 31 themes, in Dark, Light, Retro, Futuristic, 16-bit and Cinemas styles, plus Blockbuster. Your choice follows you to every device.
 - **Language**: the everyday screens come in English, Spanish, French, German and Dutch.
 - **Security**: change your password, add an authenticator app or passkeys for two-step sign-in, and see where you're signed in.
-- **API keys**: for Home Assistant or your own scripts (see [API](../api.md)).
+- **API keys**: for Home Assistant, your own scripts or an AI assistant like Claude (see [API](../api.md) and [AI assistants](../ai-assistants.md)). A key can be read-only, kept to some parts of Cinemask, or act as a lower role.
 
 | Retro | Light |
 |---|---|

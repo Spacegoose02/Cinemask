@@ -29,6 +29,8 @@ export const SETTINGS = {
       sessionDays: z.number().int().min(1).max(365).default(30),
       /** Let people create API keys (Account → API keys) for scripts and Home Assistant. */
       apiKeysEnabled: z.boolean().default(true),
+      /** Whether AI assistants (Claude Desktop, Claude Code…) may connect to /api/mcp with an API key. */
+      mcpEnabled: z.boolean().default(true),
       oidc: z
         .object({
           enabled: z.boolean().default(false),
