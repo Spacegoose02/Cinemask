@@ -8,7 +8,7 @@ import type { AppContext } from '../context.js';
 import { discard } from '../files/recycle.js';
 import { downloads, monitored, monitoredEpisodes, requests } from '../db/schema.js';
 import { renderName } from './naming.js';
-import { parseRelease, VIDEO_EXTENSIONS } from './parser.js';
+import { normalizeTitle, parseRelease, VIDEO_EXTENSIONS } from './parser.js';
 import { insideRoot } from '../lib/paths.js';
 import { qualityRank } from './quality.js';
 import { listRoots, rootOf } from './roots.js';
@@ -225,6 +225,36 @@ export interface ImportOptions {
   replace?: boolean;
   /** Episode files that match nothing known go to the review folder instead of failing the download. */
   holdUnmatched?: boolean;
+  /**
+   * Episodes (monitored_episodes ids) already filled by other files of the same batch. A file that
+   * comes to one of them again is left where it is instead of replacing the first.
+   */
+  claimed?: Set<number>;
+}
+
+/** An episode title, as words, when it's specific enough to find in a file name ("Pilot" is; "Episode 5" isn't). */
+function titleWords(title: string | null): string[] {
+  if (!title) return [];
+  return title
+    .split(/\s+(?:\/|;|\+)\s+/)
+    .map(normalizeTitle)
+    .filter((t) => t.length >= 4 && !/^(episode|ep|chapter|part|segment) \d+$/.test(t));
+}
+
+/**
+ * The episode a file's name says by title, when its number points somewhere else. Releases number
+ * some shows differently from TMDB (cartoons with two segments per episode, say), so S03E25 in the
+ * file can be another episode on TMDB. When the title after "S03E25" fits exactly one other episode
+ * of the show, and not the numbered one, that's the episode. Otherwise null: the number stands.
+ */
+export function episodeByTitle<E extends { id: number; title: string | null }>(file: string, numbered: E | undefined, all: E[]): E | null {
+  const m = /S\d{1,4}E\d{1,4}(?:-?E\d{1,4})*(.+)$/i.exec(path.parse(path.basename(file)).name);
+  if (!m) return null;
+  const tail = ` ${normalizeTitle(m[1]!)} `;
+  const named = (e: E) => titleWords(e.title).some((t) => tail.includes(` ${t} `));
+  if (numbered && named(numbered)) return null;
+  const hits = all.filter(named);
+  return hits.length === 1 && hits[0]!.id !== numbered?.id ? hits[0]! : null;
 }
 
 export async function importDownload(ctx: AppContext, downloadId: number, sourcePath: string, opts: ImportOptions = {}): Promise<ImportResult> {
@@ -259,6 +289,8 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
     );
   }
   const result: ImportResult = { imported: [], skipped: [], held: [] };
+  // Two files of one release that come to the same episode: the first is kept, not replaced by the second.
+  const claimed = opts.claimed ?? new Set<number>();
   const heldWhy: string[] = [];
   // The release's custom format score under the title's profile, kept with the file so later
   // releases can be compared with it.
@@ -330,9 +362,24 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
         await unmatched(file, 'could not tell which episode it is');
         continue;
       }
-      const epRows = eps
-        .map((n) => ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.season, season), eq(monitoredEpisodes.episode, n))).get())
+      const numberedSeason: number = season;
+      let epRows = eps
+        .map((n) => ctx.db.select().from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), eq(monitoredEpisodes.season, numberedSeason), eq(monitoredEpisodes.episode, n))).get())
         .filter((e): e is NonNullable<typeof e> => Boolean(e));
+      // One episode by its number, but its title in the name is another episode's: the title wins.
+      if (!opts.episode && eps.length === 1 && parsed.season !== null && !isYearSeason(season)) {
+        const all = ctx.db.select().from(monitoredEpisodes).where(eq(monitoredEpisodes.monitoredId, row.id)).all().filter((e) => e.season > 0 || numberedSeason === 0);
+        const other = episodeByTitle(file, epRows[0], all);
+        if (other) {
+          season = other.season;
+          eps = [other.episode];
+          epRows = [other];
+        }
+      }
+      if (epRows.some((e) => claimed.has(e.id))) {
+        result.skipped.push(`${path.basename(file)}: another file in this import is already S${season}E${eps.join('E')}`);
+        continue;
+      }
       if (!epRows.length) {
         await unmatched(file, `S${season}E${eps.join('E')} is not a known episode`);
         continue;
@@ -353,6 +400,7 @@ export async function importDownload(ctx: AppContext, downloadId: number, source
       if (!inside(root, dest)) throw new Error('Refusing to write outside the TV folder');
       await placeFile(file, dest, mode ?? mediaSettings.importMode);
       for (const e of epRows) {
+        claimed.add(e.id);
         if (e.filePath && e.filePath !== dest && inside(root, e.filePath) && fs.existsSync(e.filePath)) discard(ctx, root, e.filePath, { kind: row.kind, tmdbId: row.tmdbId, title: `${row.title} S${String(e.season).padStart(2, '0')}E${String(e.episode).padStart(2, '0')}`, reason: 'Replaced by a better copy' });
         ctx.db.update(monitoredEpisodes).set({ filePath: dest, fileQuality: quality, fileRelease: dl.title, fileFormatScore: releaseScore, fileInfo: null }).where(eq(monitoredEpisodes.id, e.id)).run();
       }

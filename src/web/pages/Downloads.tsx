@@ -250,6 +250,113 @@ interface ImportableFile {
   imported: boolean;
   /** A downloaded episode that matched no known episode, held in the review folder. */
   review: boolean;
+  /** The monitored title the guess is (Import all matches takes those), or null. */
+  monitoredId: number | null;
+}
+
+/** Episode files of one show, as their names guess it, so a whole series can be imported in one go. */
+interface ShowGroup {
+  key: string;
+  title: string;
+  year: number | null;
+  files: ImportableFile[];
+}
+
+interface BulkStatus {
+  running: boolean;
+  total: number;
+  done: number;
+  imported: number;
+  skipped: string[];
+  error: string | null;
+}
+
+/** Groups episode files by the show their names say; files that aren't an episode stay on their own. */
+function groupByShow(files: ImportableFile[]): (ShowGroup | ImportableFile)[] {
+  const out: (ShowGroup | ImportableFile)[] = [];
+  const groups = new Map<string, ShowGroup>();
+  for (const f of files) {
+    const g = f.guess;
+    if (g.kind !== 'show' || !g.title || f.imported) {
+      out.push(f);
+      continue;
+    }
+    const key = `${g.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${g.year ?? ''}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, title: g.title, year: g.year, files: [] };
+      groups.set(key, group);
+      out.push(group);
+    }
+    group.files.push(f);
+  }
+  // A show with one file is just that file.
+  return out.map((x) => ('files' in x && x.files.length === 1 ? x.files[0]! : x));
+}
+
+const seasonsOf = (files: ImportableFile[]) => [...new Set(files.map((f) => f.guess.season).filter((n): n is number => n !== null))].sort((a, b) => a - b);
+
+/** Import whole show: pick the seasons, then the show on TMDB, and every file goes in as the episode its name says. */
+function BulkImportDialog({ group, onStarted, onClose }: { group: ShowGroup; onStarted: (id: number, title: string) => void; onClose: () => void }) {
+  const seasons = seasonsOf(group.files);
+  const unnumbered = group.files.filter((f) => f.guess.season === null || !f.guess.episodes.length).length;
+  const [picked, setPicked] = useState<Set<number>>(new Set(seasons));
+  const [mode, setMode] = useState('');
+  const [picking, setPicking] = useState(false);
+  const chosen = group.files.filter((f) => f.guess.season !== null && picked.has(f.guess.season) && f.guess.episodes.length);
+  const label = `${group.title}${group.year ? ` (${group.year})` : ''}`;
+  const send = async (tmdbId: number) => {
+    const r = await api<{ id: number; total: number }>('/api/manual-import/bulk', { body: { paths: chosen.map((f) => f.path), tmdbId, ...(mode ? { mode } : {}) } });
+    onStarted(r.id, label);
+    onClose();
+  };
+  if (picking) return <MatchPicker kind="show" title={group.title} heading={`Which show is ${label}?`} busyText="Starting the import…" onPick={send} onClose={onClose} />;
+  return (
+    <Modal title={`Import ${label}`} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-sm">
+          Each file goes in as the episode its name says. When a name's episode number points to a different episode than its title does (some releases number cartoons by segment), the title wins.
+        </p>
+        {seasons.length > 1 && (
+          <fieldset className="space-y-1">
+            <legend className="label">Seasons</legend>
+            {seasons.map((n) => {
+              const count = group.files.filter((f) => f.guess.season === n && f.guess.episodes.length).length;
+              return (
+                <label key={n} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={picked.has(n)}
+                    onChange={(e) => {
+                      const next = new Set(picked);
+                      if (e.target.checked) next.add(n);
+                      else next.delete(n);
+                      setPicked(next);
+                    }}
+                  />
+                  Season {n} ({count === 1 ? '1 file' : `${count} files`})
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
+        {unnumbered > 0 && <p className="hint">{unnumbered === 1 ? '1 file has' : `${unnumbered} files have`} no season and episode in the name, so {unnumbered === 1 ? 'it stays' : 'they stay'} here to import one at a time.</p>}
+        <label className="block">
+          <span className="label">How</span>
+          <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="">As set in Media management</option>
+            <option value="move">Move them into the library</option>
+            <option value="copy">Copy them, leave the originals</option>
+            <option value="hardlink">Hardlink (keeps seeding, no extra space)</option>
+          </select>
+        </label>
+        <p className="hint">Episodes that already have a file as good are skipped. The show is added to Monitored if it isn't there yet.</p>
+        <button className="btn-primary" disabled={!chosen.length} onClick={() => setPicking(true)}>
+          Pick the show ({chosen.length === 1 ? '1 file' : `${chosen.length} files`})
+        </button>
+      </div>
+    </Modal>
+  );
 }
 
 const guessText = (g: ImportableFile['guess']) =>
@@ -339,10 +446,51 @@ interface SweepStatus {
   error: string | null;
 }
 
+/** A show's episode files as one row: import them all at once, or open the list to take them one by one. */
+function ShowRow({ group, onImport, renderFile }: { group: ShowGroup; onImport: () => void; renderFile: (f: ImportableFile) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const seasons = seasonsOf(group.files);
+  const size = group.files.reduce((n, f) => n + f.size, 0);
+  const monitoredToo = group.files.some((f) => f.monitoredId !== null);
+  return (
+    <li className="card space-y-2 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-medium">
+            {group.title}
+            {group.year ? ` (${group.year})` : ''}
+          </div>
+          <div className="text-xs text-muted">
+            {[
+              `${group.files.length} episode files`,
+              seasons.length ? `${seasons.length === 1 ? 'season' : 'seasons'} ${seasons.join(', ')}` : null,
+              formatBytes(size),
+              monitoredToo ? null : 'not monitored, so Import all matches leaves it',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn-primary text-xs" onClick={onImport}>
+            Import whole show…
+          </button>
+          <button className="btn-secondary text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide files' : 'Show files'}
+          </button>
+        </div>
+      </div>
+      {open && <ul className="space-y-2">{group.files.map(renderFile)}</ul>}
+    </li>
+  );
+}
+
 function ManualImport() {
   const qc = useQueryClient();
   const [showImported, setShowImported] = useState(false);
   const [file, setFile] = useState<ImportableFile | null>(null);
+  const [group, setGroup] = useState<ShowGroup | null>(null);
+  const [bulk, setBulk] = useState<{ id: number; title: string; status: BulkStatus | null } | null>(null);
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const list = useQuery({ queryKey: ['manual-import'], queryFn: () => api<{ folders: { name: string; path: string }[]; files: ImportableFile[] }>('/api/manual-import') });
   const files = (list.data?.files ?? []).filter((f) => showImported || !f.imported);
@@ -376,6 +524,32 @@ function ManualImport() {
     ].filter(Boolean);
     setMsg({ kind: 'success', text: `${parts.join(', ')}. Files that don't match a movie or show you monitor stay here to import by hand.` });
   };
+  // Import whole show runs in the background on the server; this follows it until it's done.
+  const followBulk = async (id: number, title: string) => {
+    setMsg(null);
+    setBulk({ id, title, status: null });
+    try {
+      let s: BulkStatus;
+      for (;;) {
+        s = await api<BulkStatus>(`/api/manual-import/bulk/${id}`);
+        setBulk({ id, title, status: s });
+        if (!s.running) break;
+        await new Promise((ok) => setTimeout(ok, 2000));
+      }
+      if (s.error) setMsg({ kind: 'error', text: s.error });
+      else
+        setMsg({
+          kind: s.imported ? 'success' : 'error',
+          text: `${title}: ${s.imported === 1 ? '1 file' : `${s.imported} files`} imported.${s.skipped.length ? ` ${s.skipped.length} left here: ${s.skipped.slice(0, 5).join('; ')}${s.skipped.length > 5 ? `; and ${s.skipped.length - 5} more` : ''}` : ''}`,
+        });
+      await qc.invalidateQueries({ queryKey: ['manual-import'] });
+      await qc.invalidateQueries({ queryKey: ['downloads'] });
+    } catch (err) {
+      setMsg({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBulk(null);
+    }
+  };
   const sweep = async () => {
     setMsg(null);
     setFollowing(true);
@@ -404,6 +578,23 @@ function ManualImport() {
       setFollowing(false);
     }
   };
+  const fileRow = (f: ImportableFile) => (
+    <li key={f.path} className="card flex flex-wrap items-center justify-between gap-2 p-3">
+      <div className="min-w-0">
+        <div className="break-all text-sm font-medium">{f.name}</div>
+        <div className="text-xs text-muted">{[f.folder, formatBytes(f.size), formatDate(f.modifiedAt), guessText(f.guess), f.imported ? 'already imported' : null].filter(Boolean).join(' · ')}</div>
+        {f.review && <div className="text-xs text-warning">Didn't match a known episode. Say which one it is.</div>}
+      </div>
+      <div className="flex gap-2">
+        <button className="btn-primary text-xs" onClick={() => setFile(f)}>
+          Import…
+        </button>
+        <button className="btn-danger text-xs" onClick={() => void remove(f)}>
+          Delete
+        </button>
+      </div>
+    </li>
+  );
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">
@@ -425,28 +616,25 @@ function ManualImport() {
           {waiting === 1 ? '1 downloaded episode' : `${waiting} downloaded episodes`} didn't match an episode Cinemask knows about yet, so {waiting === 1 ? 'it is' : 'they are'} waiting in Needs review. Import each one as the right episode, or delete it.
         </Alert>
       )}
+      {bulk && (
+        <Alert kind="info">
+          Importing {bulk.title}
+          {bulk.status ? `: ${bulk.status.done} of ${bulk.status.total} files done, ${bulk.status.imported} imported.` : '…'} Big files take a while to copy; you can leave this page meanwhile.
+        </Alert>
+      )}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {list.error && <Alert>{(list.error as Error).message}</Alert>}
       <ul className="space-y-2">
-        {files.map((f) => (
-          <li key={f.path} className="card flex flex-wrap items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
-              <div className="break-all text-sm font-medium">{f.name}</div>
-              <div className="text-xs text-muted">{[f.folder, formatBytes(f.size), formatDate(f.modifiedAt), guessText(f.guess), f.imported ? 'already imported' : null].filter(Boolean).join(' · ')}</div>
-              {f.review && <div className="text-xs text-warning">Didn't match a known episode. Say which one it is.</div>}
-            </div>
-            <div className="flex gap-2">
-              <button className="btn-primary text-xs" onClick={() => setFile(f)}>
-                Import…
-              </button>
-              <button className="btn-danger text-xs" onClick={() => void remove(f)}>
-                Delete
-              </button>
-            </div>
-          </li>
-        ))}
+        {groupByShow(files).map((x) =>
+          'files' in x ? (
+            <ShowRow key={x.key} group={x} onImport={() => setGroup(x)} renderFile={fileRow} />
+          ) : (
+            fileRow(x)
+          ),
+        )}
         {list.data && !files.length && <li className="card text-sm text-muted">Nothing waiting to be imported.</li>}
       </ul>
+      {group && <BulkImportDialog group={group} onClose={() => setGroup(null)} onStarted={(id, title) => void followBulk(id, title)} />}
       {file && (
         <ImportDialog
           file={file}

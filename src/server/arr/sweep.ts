@@ -215,6 +215,24 @@ export function removeImportedRelease(
   return true;
 }
 
+/** Of the monitored titles given, the one a release's title and year are; null when none or more than one fits. */
+export function findMonitored<R extends { kind: MediaKind; title: string; year: number | null }>(rows: R[], kind: MediaKind, title: string, year: number | null): R | null {
+  let hits = rows.filter(
+    (r) =>
+      r.kind === kind &&
+      (titlesMatch(title, r.title) ||
+        (year !== null && titlesMatch(`${title} ${year}`, r.title))),
+  );
+  // A movie's year has to fit; a show's year in a release name ("Wild.Kratts.2018") is often not when it started.
+  if (kind === "movie" && year !== null)
+    hits = hits.filter((r) => r.year === null || Math.abs(r.year - year) <= 1);
+  if (hits.length > 1 && year !== null) {
+    const same = hits.filter((r) => r.year === year);
+    if (same.length) hits = same;
+  }
+  return hits.length === 1 ? hits[0]! : null;
+}
+
 /** The monitored movie or show a release is, by its name; null when none or more than one fits. */
 function matchMonitored(ctx: AppContext, name: string, videos: string[]) {
   const parsed = parseRelease(name);
@@ -233,24 +251,13 @@ function matchMonitored(ctx: AppContext, name: string, videos: string[]) {
     .from(monitored)
     .where(eq(monitored.kind, kind))
     .all();
-  let hits = rows.filter(
-    (r) =>
-      titlesMatch(title, r.title) ||
-      (year !== null && titlesMatch(`${title} ${year}`, r.title)),
-  );
-  // A movie's year has to fit; a show's year in a release name ("Wild.Kratts.2018") is often not when it started.
-  if (kind === "movie" && year !== null)
-    hits = hits.filter((r) => r.year === null || Math.abs(r.year - year) <= 1);
-  if (hits.length > 1 && year !== null) {
-    const same = hits.filter((r) => r.year === year);
-    if (same.length) hits = same;
-  }
-  if (hits.length !== 1) return null;
+  const hit = findMonitored(rows, kind, title, year);
+  if (!hit) return null;
   const episodes =
     isShow && parsed.season !== null && parsed.episodes.length
       ? { season: parsed.season, episodes: parsed.episodes }
       : null;
-  return { row: hits[0]!, episodes };
+  return { row: hit, episodes };
 }
 
 export interface SweepResult {

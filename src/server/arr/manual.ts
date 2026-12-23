@@ -8,6 +8,7 @@ import { findVideos, importDownload, REVIEW_FOLDER, reviewDir, type ImportResult
 import { monitorTitle } from './monitor.js';
 import { parseRelease } from './parser.js';
 import { defaultProfileId } from './profiles.js';
+import { findMonitored } from './sweep.js';
 
 const MAX_FILES = 500;
 
@@ -36,6 +37,8 @@ export interface ImportableFile {
   imported: boolean;
   /** A downloaded episode that matched nothing known, waiting in the review folder. */
   review: boolean;
+  /** The monitored movie or show the guess is, which Import all matches takes; null when it's none (or unclear). */
+  monitoredId: number | null;
 }
 
 /** Video files waiting in the downloads and watch folders, newest first, with what their names suggest. */
@@ -49,6 +52,7 @@ export function listImportable(ctx: AppContext): ImportableFile[] {
     .filter((p): p is string => Boolean(p));
   const out: ImportableFile[] = [];
   const folders = importFolders(ctx);
+  const titles = ctx.db.select({ id: monitored.id, kind: monitored.kind, title: monitored.title, year: monitored.year }).from(monitored).all();
   for (const root of folders) {
     const review = root.name === REVIEW_FOLDER;
     for (const file of findVideos(root.path)) {
@@ -63,6 +67,9 @@ export function listImportable(ctx: AppContext): ImportableFile[] {
       const fromFile = parseRelease(path.basename(file));
       const fromTop = parseRelease(top);
       const season = fromFile.season ?? fromTop.season;
+      const kind: MediaKind = review || season !== null ? 'show' : 'movie';
+      const title = fromTop.title || fromFile.title;
+      const year = fromTop.year ?? fromFile.year;
       out.push({
         path: file,
         folder: root.name,
@@ -70,15 +77,16 @@ export function listImportable(ctx: AppContext): ImportableFile[] {
         size: st.size,
         modifiedAt: st.mtimeMs,
         guess: {
-          kind: review || season !== null ? 'show' : 'movie',
-          title: fromTop.title || fromFile.title,
-          year: fromTop.year ?? fromFile.year,
+          kind,
+          title,
+          year,
           season,
           episodes: fromFile.episodes.length ? fromFile.episodes : fromTop.episodes,
           quality: fromFile.quality !== 'Unknown' ? fromFile.quality : fromTop.quality,
         },
         imported: !review && done.some((p) => file === p || file.startsWith(`${p.replace(/\/+$/, '')}${path.sep}`)),
         review,
+        monitoredId: title ? (findMonitored(titles, kind, title, year)?.id ?? null) : null,
       });
     }
   }
@@ -168,6 +176,95 @@ export async function startManualImport(
     (err: unknown) => settle(null, (err as Error).message),
   );
   return { id: dl.id, done };
+}
+
+/** Most files one Import whole show takes at once. */
+export const BULK_MAX = 1000;
+
+export interface BulkImportStatus {
+  running: boolean;
+  total: number;
+  /** Files dealt with so far, imported or not. */
+  done: number;
+  imported: number;
+  /** Why each file that didn't go in was left ("…: existing file is as good or better"). */
+  skipped: string[];
+  monitoredId: number;
+  error: string | null;
+}
+
+const bulkJobs = new Map<number, BulkImportStatus & { at: number }>();
+let nextBulk = 1;
+
+/** How an Import whole show is going, or how it ended (null once forgotten). */
+export function bulkImportStatus(id: number): BulkImportStatus | null {
+  const j = bulkJobs.get(id);
+  if (!j) return null;
+  return { running: j.running, total: j.total, done: j.done, imported: j.imported, skipped: [...j.skipped], monitoredId: j.monitoredId, error: j.error };
+}
+
+/**
+ * Imports many files of one show at once, each as the episode its own name says (S03E25, or the
+ * episode whose title it carries when the numbers differ from TMDB's). The show is monitored if it
+ * isn't yet. Files whose episode can't be told, or that would replace a file as good, stay where they
+ * are and are listed in skipped, to import one at a time. Runs in the background: `done` settles at the end.
+ */
+export async function startBulkImport(
+  ctx: AppContext,
+  input: { paths: string[]; tmdbId: number; mode?: 'hardlink' | 'copy' | 'move'; userId: number },
+): Promise<{ id: number; done: Promise<BulkImportStatus> }> {
+  const folders = importFolders(ctx);
+  const files = [...new Set(input.paths)]
+    .map((p) => ({ path: p, from: folders.find((f) => insideRoot(f.path, p)) }))
+    .filter((f): f is { path: string; from: { name: string; path: string } } => Boolean(f.from) && findVideos(f.path).includes(f.path))
+    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+  if (!files.length) throw new Error('None of those files are in the downloads or watch folder any more');
+  const existing = ctx.db.select().from(monitored).where(and(eq(monitored.kind, 'show'), eq(monitored.tmdbId, input.tmdbId))).get();
+  const row = existing ?? (await monitorTitle(ctx, { kind: 'show', tmdbId: input.tmdbId, profileId: defaultProfileId(ctx, 'show'), addedBy: input.userId }));
+  const now = Date.now();
+  for (const [id, j] of bulkJobs) if (!j.running && now - j.at > FINISHED_KEEP_MS) bulkJobs.delete(id);
+  const id = nextBulk++;
+  const job: BulkImportStatus & { at: number } = { running: true, total: files.length, done: 0, imported: 0, skipped: [], monitoredId: row.id, error: null, at: now };
+  bulkJobs.set(id, job);
+  const claimed = new Set<number>();
+  const run = async (): Promise<BulkImportStatus> => {
+    for (const f of files) {
+      const name = path.basename(f.path);
+      try {
+        // Gone since the list was shown (imported by the sweep, deleted): nothing to do.
+        if (!fs.existsSync(f.path)) continue;
+        const dl = ctx.db
+          .insert(downloads)
+          .values({ monitoredId: row.id, title: name, protocol: 'direct', indexer: 'Manual import', status: 'importing', progress: 1, size: fs.statSync(f.path).size, addedBy: input.userId, addedAt: Date.now(), completedAt: Date.now() })
+          .returning({ id: downloads.id })
+          .get();
+        const mode = input.mode ?? (f.from.name === REVIEW_FOLDER ? 'move' : undefined);
+        try {
+          const r = await importDownload(ctx, dl.id, f.path, { mode, claimed });
+          job.imported += r.imported.length;
+          job.skipped.push(...r.skipped);
+          if (r.imported.length && f.from.name === REVIEW_FOLDER) removeEmptyShowFolder(f.from.path, f.path);
+        } catch (err) {
+          ctx.db.update(downloads).set({ status: 'failed', error: (err as Error).message }).where(eq(downloads.id, dl.id)).run();
+          job.skipped.push(`${name}: ${(err as Error).message}`);
+        }
+      } finally {
+        job.done++;
+        // Lets requests in between files, so a whole series never holds the server up.
+        await new Promise<void>((r) => setImmediate(r));
+      }
+    }
+    job.running = false;
+    job.at = Date.now();
+    return bulkImportStatus(id)!;
+  };
+  const done = run().catch((err: unknown) => {
+    job.running = false;
+    job.at = Date.now();
+    job.error = (err as Error).message;
+    throw err;
+  });
+  return { id, done };
 }
 
 /** Drops a show's folder in the review folder once nothing is left in it to review. */
