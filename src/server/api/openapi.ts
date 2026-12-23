@@ -8,7 +8,7 @@ const SUMMARIES: Record<string, string> = {
   'GET /api/library': 'Movies and shows on BingeBandit, Plex or Jellyfin.',
   'GET /api/discover': 'Browse TMDB with filters (kind, genres, providers, years, rating, language, sort).',
   'GET /api/requests': 'Movie and show requests. Users see their own; managers see everyone\'s. Query: status.',
-  'POST /api/requests': 'Request a movie or show. Body: {"kind":"movie"|"show","tmdbId":123,"seasons":[1,2]?}.',
+  'POST /api/requests': 'Request a movie or show. Body: {"kind":"movie"|"show","tmdbId":123,"seasons":[1,2]?,"profileId"?}.',
   'POST /api/requests/{id}/approve': 'Approve a request (manager). Body: {"profileId"?}.',
   'POST /api/requests/{id}/decline': 'Decline a request (manager). Body: {"reason"?}.',
   'GET /api/downloads': 'Active downloads, or history with ?history=true (manager).',

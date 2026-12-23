@@ -12,7 +12,7 @@ import {
 import { api, formatBytes, hasRole } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { t } from "../lib/i18n";
-import { ChooseFolder, useRootFolders, type RootFolder } from "./MediaActions";
+import { AddOptions, useRootFolders, type RootFolder } from "./MediaActions";
 
 const STATUS_STYLE: Record<Availability, string> = {
   on_server: "bg-success text-bg",
@@ -79,18 +79,16 @@ function CardRequestButton({
     e.preventDefault();
     e.stopPropagation();
     if (requested || state === "busy") return;
-    if (isManager) {
-      // Wait for the folder list rather than guess: with several, the manager picks one.
-      const list =
-        (roots.data ?? (await roots.refetch()).data)?.roots.filter(
+    // Ask for the quality first. Managers with several library folders also pick one, so wait for the list rather than guess.
+    const list = isManager
+      ? ((roots.data ?? (await roots.refetch()).data)?.roots.filter(
           (r) => r.kind === item.kind,
-        ) ?? [];
-      if (list.length > 1) return setChoosing(list);
-    }
-    await send();
+        ) ?? [])
+      : [];
+    setChoosing(list);
   };
 
-  const send = async (rootId?: string) => {
+  const send = async (o: { rootId?: string; profileId?: number }) => {
     setState("busy");
     setError("");
     try {
@@ -98,7 +96,7 @@ function CardRequestButton({
         body: {
           kind: item.kind,
           tmdbId: item.tmdbId,
-          ...(rootId ? { rootId } : {}),
+          ...o,
         },
       });
       setState("done");
@@ -142,17 +140,18 @@ function CardRequestButton({
             : `+ ${label}`}
       </button>
       {choosing &&
-        // Outside the card's link, so picking a folder doesn't open the title page.
+        // Outside the card's link, so picking a quality or folder doesn't open the title page.
         createPortal(
           <div onClick={(e) => e.stopPropagation()}>
-            <ChooseFolder
+            <AddOptions
               title={item.title}
-              action={t("Download")}
+              kind={item.kind}
+              action={label}
               roots={choosing}
               onClose={() => setChoosing(null)}
-              onChosen={(root) => {
+              onChosen={(o) => {
                 setChoosing(null);
-                void send(root);
+                void send(o);
               }}
             />
           </div>,

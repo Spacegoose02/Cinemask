@@ -267,6 +267,29 @@ describe('request → download → import', () => {
     expect((await kid.req('GET', '/api/library/recent?kind=movie')).json().items).toEqual([expect.objectContaining({ kind: 'movie', tmdbId: 116149, title: 'Paddington' })]);
   });
 
+  it('the quality picked when adding a title is the one it downloads in', async () => {
+    const hd = await profileId('HD-1080p');
+    const uhd = await profileId('Ultra-HD');
+    // Each kind's default, for the add dialog.
+    expect((await kid.req('GET', '/api/profiles/defaults')).json()).toEqual({ movie: expect.any(Number), show: expect.any(Number) });
+    // Unknown profiles are refused, a 4K one needs the 4K permission, and a quality and the 4K box don't go together.
+    expect((await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, profileId: 99999 })).statusCode).toBe(400);
+    expect((await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, profileId: uhd })).statusCode).toBe(403);
+    expect((await owner.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, profileId: hd, fourK: true })).statusCode).toBe(400);
+
+    // A user's pick waits on the request, and the approving manager gets it unless they choose another.
+    const r = (await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, profileId: hd })).json();
+    expect(r).toMatchObject({ status: 'pending', profileId: hd });
+    await owner.req('POST', `/api/requests/${r.id}/approve`, {});
+    expect((await owner.req('GET', '/api/monitored/lookup/movie/116149')).json().monitored.profileId).toBe(hd);
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+
+    // A manager's Download and Monitor only use the quality they picked.
+    const show = (await owner.req('POST', '/api/requests', { kind: 'show', tmdbId: 82728, profileId: uhd })).json();
+    expect(show).toMatchObject({ status: 'approved', profileId: uhd });
+    expect((await owner.req('GET', '/api/monitored/lookup/show/82728')).json().monitored.profileId).toBe(uhd);
+  });
+
   it('unpacks a download that arrived as an archive, and a manager can retry a failed import', async () => {
     const m = (await owner.req('POST', '/api/monitored', { kind: 'movie', tmdbId: 116149, search: false })).json();
     const res = (await owner.req('GET', `/api/monitored/${m.id}/releases`)).json();
@@ -652,8 +675,7 @@ describe('request → download → import', () => {
     // Nothing on the server: there is nothing to upgrade.
     expect((await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, upgrade: true })).statusCode).toBe(409);
     await movieOnDisk('SD', 'DVD', 'Paddington.2014.DVDRip.XviD-OLD');
-    // A profile only goes with an upgrade, and a 4K one needs the 4K permission.
-    expect((await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, profileId: await profileId('HD-1080p') })).statusCode).toBe(400);
+    // A 4K profile needs the 4K permission.
     expect((await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, upgrade: true, profileId: await profileId('Ultra-HD') })).statusCode).toBe(403);
 
     const r = (await kid.req('POST', '/api/requests', { kind: 'movie', tmdbId: 116149, upgrade: true, profileId: await profileId('HD-1080p'), note: 'it is blurry' })).json();
