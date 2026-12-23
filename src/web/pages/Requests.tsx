@@ -25,6 +25,8 @@ interface RequestRow {
   createdAt: number;
   fourK: boolean;
   upgrade?: boolean;
+  /** The quality profile the requester picked, if any. */
+  profileId?: number | null;
   note: string | null;
   /** How many others asked for the same thing. */
   followers: number;
@@ -150,6 +152,9 @@ export function RequestsPage() {
               </Link>
               <div className="text-xs text-muted">
                 {r.kind === 'movie' ? t('Movie') : `${t('Series')}${r.seasons ? ` · ${t('seasons {list}', { list: (JSON.parse(r.seasons) as number[]).join(', ') })}` : ''}`}
+                {r.profileId && profiles.data?.find((p) => p.id === r.profileId) && (
+                  <span className="ml-1 rounded border border-border px-1 text-[10px] font-semibold">{profiles.data.find((p) => p.id === r.profileId)!.name}</span>
+                )}
                 {r.fourK && <span className="ml-1 rounded border border-accent px-1 text-[10px] font-semibold text-accent">4K</span>}
                 {r.upgrade && <span className="ml-1 rounded border border-accent px-1 text-[10px] font-semibold text-accent">{t('Upgrade')}</span>} · {t('requested by {name}', { name: r.requestedByName ?? '' })}
                 {r.followers > 0 && ` ${r.followers === 1 ? t('and 1 other') : t('and {n} others', { n: r.followers })}`} · {formatDate(r.createdAt)}
@@ -168,7 +173,7 @@ export function RequestsPage() {
                   <select
                     className="input w-auto"
                     aria-label={t('Quality profile')}
-                    value={profileFor[r.id] ?? ''}
+                    value={profileFor[r.id] ?? r.profileId ?? ''}
                     onChange={(e) => setProfileFor({ ...profileFor, [r.id]: Number(e.target.value) })}
                   >
                     <option value="">{t('Default quality')}</option>

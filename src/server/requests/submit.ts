@@ -51,12 +51,14 @@ export async function approveRequest(ctx: AppContext, requestId: number, profile
   const r = db.select().from(requests).where(eq(requests.id, requestId)).get();
   if (!r) throw notFound('Request not found');
   if (r.upgrade) return approveUpgrade(ctx, r, profileId, deciderName, deciderId);
-  // A title that's already monitored keeps its profile, and gains the requested seasons. A 4K request moves it to the 4K profile.
+  // A title that's already monitored keeps its profile, and gains the requested seasons. A 4K request, or a quality picked
+  // by the requester or the approving manager, moves it to that profile.
   const existing = db.select().from(monitored).where(and(eq(monitored.kind, r.kind), eq(monitored.tmdbId, r.tmdbId))).get();
   const rs = ctx.settings.get('requests');
   const fourKProfile = r.fourK ? (r.kind === 'movie' ? rs.fourKMovieProfile : rs.fourKShowProfile) : null;
   const fourKRoot = r.fourK ? (r.kind === 'movie' ? rs.fourKMovieRoot : rs.fourKShowRoot) || undefined : undefined;
-  const profile = profileId ?? (fourKProfile && getProfile(ctx, fourKProfile) ? fourKProfile : null) ?? existing?.profileId ?? defaultProfileId(ctx, r.kind);
+  const chosen = profileId ?? (r.profileId && getProfile(ctx, r.profileId) ? r.profileId : null);
+  const profile = chosen ?? (fourKProfile && getProfile(ctx, fourKProfile) ? fourKProfile : null) ?? existing?.profileId ?? defaultProfileId(ctx, r.kind);
   if (!getProfile(ctx, profile)) throw badRequest('Unknown quality profile');
   const asked = r.seasons ? (JSON.parse(r.seasons) as number[]) : null;
   const had = existing ? (existing.seasons ? (JSON.parse(existing.seasons) as number[]) : null) : [];
@@ -64,8 +66,8 @@ export async function approveRequest(ctx: AppContext, requestId: number, profile
   const row = await monitorTitle(ctx, { kind: r.kind, tmdbId: r.tmdbId, profileId: profile, seasons, addedBy: deciderId, rootId: rootId ?? (existing ? undefined : fourKRoot) }).catch((err: Error) => {
     throw err.message === 'Unknown root folder' ? badRequest(err.message) : err;
   });
-  // An existing title asked for in 4K switches to the 4K profile, so the next search upgrades it.
-  if (existing && r.fourK && existing.profileId !== profile) db.update(monitored).set({ profileId: profile }).where(eq(monitored.id, existing.id)).run();
+  // An existing title asked for in 4K or in a picked quality switches to that profile, so the next search upgrades it.
+  if (existing && (r.fourK || chosen) && existing.profileId !== profile) db.update(monitored).set({ profileId: profile }).where(eq(monitored.id, existing.id)).run();
   db.update(requests).set({ status: 'approved', decidedByName: deciderName, decidedAt: Date.now(), monitoredId: row.id }).where(eq(requests.id, requestId)).run();
   // Nobody needs telling about their own download.
   if (r.requestedBy !== deciderId) requestApproved(ctx, r, deciderName);
@@ -105,16 +107,17 @@ export async function submitRequest(ctx: AppContext, user: SessionUser, input: R
   const isManager = hasRole(user.role, 'manager');
   const me = db.select().from(users).where(eq(users.id, user.id)).get();
   if (fourK && !isManager && !me?.canRequest4k) throw forbidden("You can't request 4K. Ask an admin to allow it.");
-  if (input.profileId !== undefined && !input.upgrade) throw badRequest('A quality profile can only be picked for an upgrade');
+  // The quality the person picked when adding it. Picking a 4K profile is asking for 4K, which needs the same permission as a 4K request.
+  const picked = input.profileId !== undefined ? getProfile(ctx, input.profileId) : null;
+  if (input.profileId !== undefined && !picked) throw badRequest('Unknown quality profile');
+  if (picked && !isManager && !me?.canRequest4k && picked.qualities.some((q) => q.endsWith('2160p'))) throw forbidden("You can't ask for 4K. Ask an admin to allow it.");
+  if (picked && fourK) throw badRequest('Pick either a quality or 4K, not both');
   const meta = await refreshMetadata(ctx, input.kind, input.tmdbId);
   if (!meta) throw badRequest('Could not look up this title. Ask an admin to set a TMDB key.');
   await assertSuitable(ctx, user.id, input.kind, input.tmdbId);
   if (input.upgrade) {
     if (fourK) throw badRequest('Pick a 4K quality profile for a 4K upgrade');
-    const profile = input.profileId !== undefined ? getProfile(ctx, input.profileId) : null;
-    if (input.profileId !== undefined && !profile) throw badRequest('Unknown quality profile');
-    // Picking a 4K profile is asking for 4K, which needs the same permission as a 4K request.
-    if (profile && !isManager && !me?.canRequest4k && profile.qualities.some((q) => q.endsWith('2160p'))) throw forbidden("You can't ask for 4K. Ask an admin to allow it.");
+    const profile = picked;
     const row = db.select().from(monitored).where(and(eq(monitored.kind, input.kind), eq(monitored.tmdbId, input.tmdbId))).get();
     const avail = availabilityFor(ctx, input.kind, [{ tmdbId: input.tmdbId, releaseDate: meta.releaseDate }]).get(input.tmdbId)!;
     const hasFile = row?.filePath || (row?.kind === 'show' && db.select({ id: monitoredEpisodes.id }).from(monitoredEpisodes).where(and(eq(monitoredEpisodes.monitoredId, row.id), isNotNull(monitoredEpisodes.filePath))).get());
@@ -228,14 +231,16 @@ export async function submitRequest(ctx: AppContext, user: SessionUser, input: R
       createdAt: Date.now(),
       fourK,
       note: input.note || null,
+      profileId: picked?.id ?? null,
     })
     .returning()
     .get();
-  audit(db, req, 'request.created', { target: `${meta.title} (${meta.year ?? '?'})${fourK ? ' in 4K' : ''}`, user, ...(input.via ? { details: { via: input.via } } : {}) });
+  const inQuality = picked ? ` in ${picked.name}` : fourK ? ' in 4K' : '';
+  audit(db, req, 'request.created', { target: `${meta.title} (${meta.year ?? '?'})${inQuality}`, user, ...(input.via ? { details: { via: input.via } } : {}) });
   notify(ctx, {
     event: 'request.created',
     title: 'New request',
-    message: `${created.requestedByName} requested ${meta.title}${meta.year ? ` (${meta.year})` : ''}${fourK ? ' in 4K' : ''}${input.via === 'watchlist' ? ' from their watchlist' : ''}${input.note ? `: "${input.note}"` : ''}`,
+    message: `${created.requestedByName} requested ${meta.title}${meta.year ? ` (${meta.year})` : ''}${inQuality}${input.via === 'watchlist' ? ' from their watchlist' : ''}${input.note ? `: "${input.note}"` : ''}`,
     data: { kind: input.kind, tmdbId: input.tmdbId, requestId: created.id, fourK },
   });
   // Managers and admins don't need anyone's approval, nor do users an admin trusts with this kind.
